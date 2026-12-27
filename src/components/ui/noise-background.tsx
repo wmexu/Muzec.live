@@ -8,14 +8,11 @@ import {
   useMotionValue,
   useSpring,
   useTransform,
-  type MotionValue,
+  MotionValue,
 } from "motion/react";
 import { useEffect, useRef } from "react";
 
-// Zero-network inline film grain pattern (no external image request, no blur)
-const INLINE_NOISE_URI =
-  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E";
-
+// Helper component for gradient layers
 function GradientLayer({
   springX,
   springY,
@@ -31,12 +28,11 @@ function GradientLayer({
 }) {
   const x = useTransform(springX, (val) => val * multiplier);
   const y = useTransform(springY, (val) => val * multiplier);
-  const background = useMotionTemplate`radial-gradient(circle at ${x}px ${y}px, ${gradientColor} 0%, transparent 56%)`;
+  const background = useMotionTemplate`radial-gradient(circle at ${x}px ${y}px, ${gradientColor} 0%, transparent 50%)`;
 
   return (
     <motion.div
-      aria-hidden="true"
-      className="pointer-events-none absolute inset-0"
+      className="absolute inset-0"
       style={{
         opacity,
         background,
@@ -52,152 +48,183 @@ interface NoiseBackgroundProps {
   gradientColors?: string[];
   noiseIntensity?: number;
   speed?: number;
+  backdropBlur?: boolean;
   animating?: boolean;
 }
 
-/**
- * Adapted @aceternity/noise-background:
- * - Zero shadows, zero borders, zero backdrop-blur, zero neon
- * - Muzec Color Rule defaults: monochrome mineral platinum + subtle warm amber (#E5A96D)
- * - 120fps safe: caches dimensions via ResizeObserver, pauses offscreen via IntersectionObserver,
- *   and integrates true frame delta instead of hardcoded 60fps steps.
- */
 export const NoiseBackground = ({
   children,
   className,
   containerClassName,
-  gradientColors = ["#4A4A4A", "#8A8A8A", "#E5A96D"],
-  noiseIntensity = 0.28,
-  speed = 0.08,
+  gradientColors = [
+    "rgb(255, 100, 150)",
+    "rgb(100, 150, 255)",
+    "rgb(255, 200, 100)",
+  ],
+  noiseIntensity = 0.2,
+  speed = 0.1,
+  backdropBlur = false,
   animating = true,
 }: NoiseBackgroundProps) => {
   const containerRef = useRef<HTMLDivElement>(null);
-  const sizeRef = useRef({ width: 220, height: 52 });
-  const visibleRef = useRef(true);
-  const reducedMotionRef = useRef(false);
+  const x = useMotionValue(0);
+  const y = useMotionValue(0);
 
-  const x = useMotionValue(110);
-  const y = useMotionValue(26);
+  // Use spring animation for smooth movement
+  const springX = useSpring(x, { stiffness: 100, damping: 30 });
+  const springY = useSpring(y, { stiffness: 100, damping: 30 });
 
-  const springX = useSpring(x, { stiffness: 90, damping: 28 });
-  const springY = useSpring(y, { stiffness: 90, damping: 28 });
+  // Transform for top gradient strip
+  const topGradientX = useTransform(springX, (val) => val * 0.1 - 50);
 
-  const velocityRef = useRef({ x: speed * 0.7, y: speed * 0.4 });
+  const velocityRef = useRef({ x: 0, y: 0 });
   const lastDirectionChangeRef = useRef(0);
 
+  // Initialize position to center
   useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
+    if (!containerRef.current) return;
 
-    reducedMotionRef.current =
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-
-    const updateSize = () => {
-      sizeRef.current = {
-        width: Math.max(el.clientWidth, 40),
-        height: Math.max(el.clientHeight, 32),
-      };
-    };
-    updateSize();
-    x.set(sizeRef.current.width / 2);
-    y.set(sizeRef.current.height / 2);
-
-    const ro = new ResizeObserver(updateSize);
-    ro.observe(el);
-
-    const io = new IntersectionObserver(
-      (entries) => {
-        visibleRef.current = entries.some((e) => e.isIntersecting);
-      },
-      { threshold: 0.01 }
-    );
-    io.observe(el);
-
-    return () => {
-      ro.disconnect();
-      io.disconnect();
-    };
+    const container = containerRef.current;
+    const rect = container.getBoundingClientRect();
+    const centerX = rect.width / 2;
+    const centerY = rect.height / 2;
+    x.set(centerX);
+    y.set(centerY);
   }, [x, y]);
 
-  const pickVelocity = (baseSpeed: number) => {
+  // Generate random velocity
+  const generateRandomVelocityRef = useRef(() => {
     const angle = Math.random() * Math.PI * 2;
-    const mag = baseSpeed * (0.55 + Math.random() * 0.45);
-    return { x: Math.cos(angle) * mag, y: Math.sin(angle) * mag };
-  };
+    const magnitude = speed * (0.5 + Math.random() * 0.5); // Random speed between 0.5x and 1x
+    return {
+      x: Math.cos(angle) * magnitude,
+      y: Math.sin(angle) * magnitude,
+    };
+  });
 
-  useAnimationFrame((time, delta) => {
-    if (!animating || !visibleRef.current || reducedMotionRef.current) return;
+  // Update generateRandomVelocity when speed changes
+  useEffect(() => {
+    generateRandomVelocityRef.current = () => {
+      const angle = Math.random() * Math.PI * 2;
+      const magnitude = speed * (0.5 + Math.random() * 0.5);
+      return {
+        x: Math.cos(angle) * magnitude,
+        y: Math.sin(angle) * magnitude,
+      };
+    };
+    velocityRef.current = generateRandomVelocityRef.current();
+  }, [speed]);
 
-    const { width: maxX, height: maxY } = sizeRef.current;
-    const clampedDelta = Math.min(delta, 32);
+  // Animate using motion/react's useAnimationFrame
+  useAnimationFrame((time) => {
+    if (!animating || !containerRef.current) return;
 
-    if (time - lastDirectionChangeRef.current > 1800) {
-      velocityRef.current = pickVelocity(speed);
+    const rect = containerRef.current.getBoundingClientRect();
+    const maxX = rect.width;
+    const maxY = rect.height;
+
+    // Change direction randomly every 1.5-3 seconds
+    if (time - lastDirectionChangeRef.current > 1500 + Math.random() * 1500) {
+      velocityRef.current = generateRandomVelocityRef.current();
       lastDirectionChangeRef.current = time;
     }
 
-    let nextX = x.get() + velocityRef.current.x * clampedDelta;
-    let nextY = y.get() + velocityRef.current.y * clampedDelta;
-    const pad = 12;
+    // Update position based on velocity (deltaTime is ~16ms per frame at 60fps)
+    const deltaTime = 16; // Approximate frame time
+    const currentX = x.get();
+    const currentY = y.get();
+
+    let newX = currentX + velocityRef.current.x * deltaTime;
+    let newY = currentY + velocityRef.current.y * deltaTime;
+
+    // When hitting edges, generate a completely new random direction
+    // This ensures truly random movement in all 360 degrees, not just horizontal/vertical
+    const padding = 20; // Keep some distance from edges
 
     if (
-      nextX < pad ||
-      nextX > maxX - pad ||
-      nextY < pad ||
-      nextY > maxY - pad
+      newX < padding ||
+      newX > maxX - padding ||
+      newY < padding ||
+      newY > maxY - padding
     ) {
-      velocityRef.current = pickVelocity(speed);
+      // Generate completely random direction (full 360 degrees)
+      const angle = Math.random() * Math.PI * 2;
+      const magnitude = speed * (0.5 + Math.random() * 0.5);
+      velocityRef.current = {
+        x: Math.cos(angle) * magnitude,
+        y: Math.sin(angle) * magnitude,
+      };
+      // Reset timer to allow immediate new direction
       lastDirectionChangeRef.current = time;
-      nextX = Math.max(pad, Math.min(maxX - pad, nextX));
-      nextY = Math.max(pad, Math.min(maxY - pad, nextY));
+      // Clamp position to stay within bounds
+      newX = Math.max(padding, Math.min(maxX - padding, newX));
+      newY = Math.max(padding, Math.min(maxY - padding, newY));
     }
 
-    x.set(nextX);
-    y.set(nextY);
+    x.set(newX);
+    y.set(newY);
   });
 
   return (
     <div
       ref={containerRef}
       className={cn(
-        "group relative inline-flex overflow-hidden rounded-full bg-[#161616] p-[3px]",
-        containerClassName
+        "group relative overflow-hidden rounded-2xl bg-neutral-200 p-2 backdrop-blur-sm dark:bg-neutral-800",
+        "shadow-[0px_0.5px_1px_0px_var(--color-neutral-400)_inset,0px_1px_0px_0px_var(--color-neutral-100)]",
+        "dark:shadow-[0px_1px_0px_0px_var(--color-neutral-950)_inset,0px_1px_0px_0px_var(--color-neutral-800)]",
+        backdropBlur &&
+          "after:absolute after:inset-0 after:h-full after:w-full after:backdrop-blur-lg after:content-['']",
+        containerClassName,
       )}
+      style={
+        {
+          "--noise-opacity": noiseIntensity,
+        } as React.CSSProperties
+      }
     >
+      {/* Moving gradient layers */}
       <GradientLayer
         springX={springX}
         springY={springY}
         gradientColor={gradientColors[0]}
-        opacity={0.52}
+        opacity={0.4}
         multiplier={1}
       />
       <GradientLayer
         springX={springX}
         springY={springY}
-        gradientColor={gradientColors[1] ?? gradientColors[0]}
-        opacity={0.42}
-        multiplier={0.75}
+        gradientColor={gradientColors[1]}
+        opacity={0.3}
+        multiplier={0.7}
       />
       <GradientLayer
         springX={springX}
         springY={springY}
-        gradientColor={gradientColors[2] ?? gradientColors[0]}
-        opacity={0.34}
-        multiplier={1.15}
+        gradientColor={gradientColors[2] || gradientColors[0]}
+        opacity={0.25}
+        multiplier={1.2}
       />
 
-      {/* Tactile inline mineral grain overlay */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0"
+      {/* Top gradient strip */}
+      <motion.div
+        className="absolute inset-x-0 top-0 h-1 rounded-t-2xl opacity-80 blur-sm"
         style={{
-          backgroundImage: `url("${INLINE_NOISE_URI}")`,
-          backgroundSize: "140px 140px",
-          opacity: noiseIntensity,
-          mixBlendMode: "overlay",
+          background: `linear-gradient(to right, ${gradientColors.join(", ")})`,
+          x: animating ? topGradientX : 0,
         }}
       />
 
+      {/* Static Noise Pattern */}
+      <div className="pointer-events-none absolute inset-0 overflow-hidden">
+        <img
+          src="https://assets.aceternity.com/noise.webp"
+          alt=""
+          className="h-full w-full object-cover opacity-[var(--noise-opacity)]"
+          style={{ mixBlendMode: "overlay" }}
+        />
+      </div>
+
+      {/* Content */}
       <div className={cn("relative z-10", className)}>{children}</div>
     </div>
   );

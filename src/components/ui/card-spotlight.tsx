@@ -49,7 +49,7 @@ export const CardSpotlight = ({
   return (
     <div
       className={cn(
-        "group/spotlight relative overflow-hidden rounded-3xl bg-[#0D0D0D] p-8 md:p-10",
+        "group/spotlight relative overflow-hidden rounded-3xl bg-[#0C0C0C] p-8 md:p-10",
         className
       )}
       onMouseMove={handleMouseMove}
@@ -80,7 +80,9 @@ export const CardSpotlight = ({
           />
         ) : null}
       </motion.div>
-      <div className="relative z-10">{children}</div>
+      <div className="relative z-10 flex h-full w-full flex-col justify-between">
+        {children}
+      </div>
     </div>
   );
 };

@@ -16,10 +16,15 @@ interface AudioPlayerContextValue {
   currentTrack: PlayableTrack | null;
   isPlaying: boolean;
   isLoading: boolean;
+  errorMessage: string | null;
   toggleTrack: (track: PlayableTrack) => void;
+  playTrackAtSec: (track: PlayableTrack, sec: number) => void;
   stop: () => void;
-  subscribeProgress: (cb: (progress: number, currentSec: number, durationSec: number) => void) => () => void;
+  subscribeProgress: (
+    cb: (progress: number, currentSec: number, durationSec: number) => void
+  ) => () => void;
   seekToRatio: (ratio: number) => void;
+  seekToSec: (sec: number) => void;
 }
 
 const AudioPlayerContext = createContext<AudioPlayerContextValue | null>(null);
@@ -41,8 +46,7 @@ export function formatTime(sec: number): string {
 }
 
 /**
- * Isolated 120fps-safe progress bar — subscribes via ref + rAF without
- * triggering re-renders in parent cards or page trees.
+ * Isolated 120fps progress bar — updates transform via ref + rAF without parent re-renders.
  */
 export function TrackProgressHairline({
   trackId,
@@ -82,45 +86,52 @@ export function TrackProgressHairline({
   return (
     <div
       onClick={handleClick}
-      className={`relative h-[3px] w-full overflow-hidden rounded-full bg-[#222222] ${
+      className={`relative h-[4px] w-full overflow-hidden rounded-full bg-[#222222] ${
         interactive && isCurrent ? "cursor-pointer" : ""
       } ${className}`}
     >
       <div
         ref={barRef}
-        className="h-full w-full origin-left bg-[#E5A96D] will-change-transform"
+        className="h-full w-full origin-left bg-white will-change-transform"
         style={{ transform: "scaleX(0)" }}
       />
     </div>
   );
 }
 
-export function TrackTimeReadout({ trackId }: { trackId: string }) {
+export function TrackTimeReadout({
+  trackId,
+  fallbackDuration = "0:00",
+}: {
+  trackId: string;
+  fallbackDuration?: string;
+}) {
   const { currentTrack, subscribeProgress } = useAudioPlayer();
   const textRef = useRef<HTMLSpanElement>(null);
   const isCurrent = currentTrack?.id === trackId;
 
   useEffect(() => {
     if (!isCurrent) {
-      if (textRef.current) textRef.current.textContent = "0:00";
+      if (textRef.current) textRef.current.textContent = fallbackDuration;
       return;
     }
-    let lastSec = -1;
+    let lastKey = "";
     return subscribeProgress((_ratio, cur, dur) => {
-      const s = Math.floor(cur);
-      if (s !== lastSec && textRef.current) {
-        lastSec = s;
-        textRef.current.textContent = `${formatTime(cur)} / ${formatTime(dur || 30)}`;
+      const displayDur = dur > 0 ? dur : currentTrack?.durationSec ?? 0;
+      const key = `${Math.floor(cur)}/${Math.floor(displayDur)}`;
+      if (key !== lastKey && textRef.current) {
+        lastKey = key;
+        textRef.current.textContent = `${formatTime(cur)} / ${formatTime(displayDur)}`;
       }
     });
-  }, [isCurrent, subscribeProgress]);
+  }, [isCurrent, currentTrack, fallbackDuration, subscribeProgress]);
 
   return (
     <span
       ref={textRef}
       className="text-xs font-medium text-[#A1A1A1] tabular-nums tracking-[-0.01em]"
     >
-      0:00 / 0:30
+      0:00 / {fallbackDuration}
     </span>
   );
 }
@@ -129,20 +140,26 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const fadeRafRef = useRef<number>(0);
   const progressRafRef = useRef<number>(0);
+  const pendingSeekRef = useRef<number | null>(null);
   const listenersRef = useRef<
     Set<(progress: number, currentSec: number, durationSec: number) => void>
   >(new Set());
-  const usedFallbackRef = useRef(false);
 
   const [currentTrack, setCurrentTrack] = useState<PlayableTrack | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const currentTrackRef = useRef<PlayableTrack | null>(null);
+  const retriedRef = useRef(false);
 
   const emitProgress = useCallback(() => {
     const el = audioRef.current;
-    if (!el) return;
-    const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 30;
+    const track = currentTrackRef.current;
+    if (!el || !track) return;
+    const dur =
+      Number.isFinite(el.duration) && el.duration > 0
+        ? el.duration
+        : track.durationSec || 0;
     const cur = el.currentTime || 0;
     const ratio = dur > 0 ? cur / dur : 0;
     listenersRef.current.forEach((cb) => cb(ratio, cur, dur));
@@ -158,8 +175,12 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
 
       const tick = (now: number) => {
         const t = Math.min(1, (now - start) / durationMs);
-        const eased = target > startVol ? Math.pow(t, 1.35) : 1 - Math.pow(1 - t, 1.8);
-        el.volume = Math.max(0, Math.min(1, startVol + (target - startVol) * eased));
+        const eased =
+          target > startVol ? Math.pow(t, 1.35) : 1 - Math.pow(1 - t, 1.8);
+        el.volume = Math.max(
+          0,
+          Math.min(1, startVol + (target - startVol) * eased)
+        );
         if (t < 1) {
           fadeRafRef.current = requestAnimationFrame(tick);
         } else {
@@ -173,8 +194,7 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
 
   useEffect(() => {
     const audio = new Audio();
-    audio.preload = "none";
-    audio.crossOrigin = "anonymous";
+    audio.preload = "auto";
     audioRef.current = audio;
 
     const onEnded = () => {
@@ -182,34 +202,59 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
       emitProgress();
     };
     const onWaiting = () => setIsLoading(true);
-    const onCanPlay = () => setIsLoading(false);
+    const onPlaying = () => {
+      setIsLoading(false);
+      setIsPlaying(true);
+      setErrorMessage(null);
+    };
+    const onCanPlay = () => {
+      setIsLoading(false);
+      if (pendingSeekRef.current !== null) {
+        const target = pendingSeekRef.current;
+        pendingSeekRef.current = null;
+        try {
+          audio.currentTime = Math.max(0, target);
+        } catch {
+          // ignore if not seekable yet
+        }
+        emitProgress();
+      }
+    };
+    const onLoadedMetadata = () => {
+      if (pendingSeekRef.current !== null) {
+        const target = pendingSeekRef.current;
+        pendingSeekRef.current = null;
+        try {
+          audio.currentTime = Math.max(0, target);
+        } catch {
+          // ignore
+        }
+      }
+      emitProgress();
+    };
     const onError = () => {
       const track = currentTrackRef.current;
-      if (track && !usedFallbackRef.current && track.fallbackAudioUrl) {
-        usedFallbackRef.current = true;
-        audio.src = track.fallbackAudioUrl;
+      if (track && !retriedRef.current) {
+        retriedRef.current = true;
+        audio.src = `/api/ytm/stream?v=${encodeURIComponent(track.videoId)}&r=1`;
         audio.load();
-        audio.volume = 0;
-        audio
-          .play()
-          .then(() => {
-            setIsLoading(false);
-            setIsPlaying(true);
-            animateVolume(0.88, 220);
-          })
-          .catch(() => {
-            setIsLoading(false);
-            setIsPlaying(false);
-          });
-      } else {
-        setIsLoading(false);
-        setIsPlaying(false);
+        audio.play().catch(() => {
+          setIsLoading(false);
+          setIsPlaying(false);
+          setErrorMessage("Stream unavailable. Click Play to retry.");
+        });
+        return;
       }
+      setIsLoading(false);
+      setIsPlaying(false);
+      setErrorMessage("Stream unavailable. Click Play to retry.");
     };
 
     audio.addEventListener("ended", onEnded);
     audio.addEventListener("waiting", onWaiting);
+    audio.addEventListener("playing", onPlaying);
     audio.addEventListener("canplay", onCanPlay);
+    audio.addEventListener("loadedmetadata", onLoadedMetadata);
     audio.addEventListener("error", onError);
 
     return () => {
@@ -218,10 +263,12 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
       audio.pause();
       audio.removeEventListener("ended", onEnded);
       audio.removeEventListener("waiting", onWaiting);
+      audio.removeEventListener("playing", onPlaying);
       audio.removeEventListener("canplay", onCanPlay);
+      audio.removeEventListener("loadedmetadata", onLoadedMetadata);
       audio.removeEventListener("error", onError);
     };
-  }, [animateVolume, emitProgress]);
+  }, [emitProgress]);
 
   useEffect(() => {
     if (!isPlaying) {
@@ -236,35 +283,21 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     return () => cancelAnimationFrame(progressRafRef.current);
   }, [isPlaying, emitProgress]);
 
-  const toggleTrack = useCallback(
-    (track: PlayableTrack) => {
+  const startTrack = useCallback(
+    (track: PlayableTrack, startAtSec = 0) => {
       const audio = audioRef.current;
       if (!audio) return;
 
-      if (currentTrackRef.current?.id === track.id) {
-        if (isPlaying) {
-          setIsPlaying(false);
-          animateVolume(0, 150, () => audio.pause());
-        } else {
-          setIsPlaying(true);
-          audio.volume = 0;
-          audio
-            .play()
-            .then(() => animateVolume(0.88, 220))
-            .catch(() => setIsPlaying(false));
-        }
-        return;
-      }
-
-      usedFallbackRef.current = false;
+      retriedRef.current = false;
+      setErrorMessage(null);
       currentTrackRef.current = track;
       setCurrentTrack(track);
       setIsLoading(true);
       setIsPlaying(false);
+      pendingSeekRef.current = startAtSec > 0 ? startAtSec : null;
 
       audio.pause();
-      audio.src = track.previewUrl;
-      audio.currentTime = 0;
+      audio.src = `/api/ytm/stream?v=${encodeURIComponent(track.videoId)}`;
       audio.volume = 0;
       audio.load();
 
@@ -273,32 +306,80 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
         .then(() => {
           setIsLoading(false);
           setIsPlaying(true);
-          animateVolume(0.88, 220);
+          if (pendingSeekRef.current !== null && audio.readyState >= 1) {
+            const target = pendingSeekRef.current;
+            pendingSeekRef.current = null;
+            audio.currentTime = Math.max(0, target);
+          }
+          animateVolume(0.9, 220);
+          emitProgress();
         })
         .catch(() => {
-          // If external preview is blocked, fall back to bundled local MP3 immediately
-          if (!usedFallbackRef.current && track.fallbackAudioUrl) {
-            usedFallbackRef.current = true;
-            audio.src = track.fallbackAudioUrl;
-            audio.load();
-            audio
-              .play()
-              .then(() => {
-                setIsLoading(false);
-                setIsPlaying(true);
-                animateVolume(0.88, 220);
-              })
-              .catch(() => {
-                setIsLoading(false);
-                setIsPlaying(false);
-              });
-          } else {
-            setIsLoading(false);
-            setIsPlaying(false);
-          }
+          setIsLoading(false);
+          setIsPlaying(false);
         });
     },
-    [isPlaying, animateVolume]
+    [animateVolume, emitProgress]
+  );
+
+  const toggleTrack = useCallback(
+    (track: PlayableTrack) => {
+      const audio = audioRef.current;
+      if (!audio) return;
+
+      if (currentTrackRef.current?.id === track.id && audio.src) {
+        if (isPlaying) {
+          setIsPlaying(false);
+          animateVolume(0, 150, () => audio.pause());
+        } else {
+          setErrorMessage(null);
+          setIsPlaying(true);
+          audio.volume = 0;
+          audio
+            .play()
+            .then(() => animateVolume(0.9, 220))
+            .catch(() => {
+              setIsPlaying(false);
+              startTrack(track, 0);
+            });
+        }
+        return;
+      }
+
+      startTrack(track, 0);
+    },
+    [isPlaying, animateVolume, startTrack]
+  );
+
+  const playTrackAtSec = useCallback(
+    (track: PlayableTrack, sec: number) => {
+      const audio = audioRef.current;
+      if (!audio) return;
+
+      if (currentTrackRef.current?.id === track.id && audio.src) {
+        setErrorMessage(null);
+        if (audio.readyState >= 1) {
+          audio.currentTime = Math.max(0, sec);
+        } else {
+          pendingSeekRef.current = Math.max(0, sec);
+        }
+        if (!isPlaying) {
+          audio.volume = 0;
+          audio
+            .play()
+            .then(() => {
+              setIsPlaying(true);
+              animateVolume(0.9, 180);
+            })
+            .catch(() => {});
+        }
+        emitProgress();
+        return;
+      }
+
+      startTrack(track, sec);
+    },
+    [isPlaying, animateVolume, emitProgress, startTrack]
   );
 
   const stop = useCallback(() => {
@@ -306,17 +387,22 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     if (audio) {
       animateVolume(0, 140, () => {
         audio.pause();
-        audio.currentTime = 0;
+        audio.removeAttribute("src");
+        audio.load();
       });
     }
     currentTrackRef.current = null;
+    pendingSeekRef.current = null;
     setCurrentTrack(null);
     setIsPlaying(false);
     setIsLoading(false);
+    setErrorMessage(null);
   }, [animateVolume]);
 
   const subscribeProgress = useCallback(
-    (cb: (progress: number, currentSec: number, durationSec: number) => void) => {
+    (
+      cb: (progress: number, currentSec: number, durationSec: number) => void
+    ) => {
       listenersRef.current.add(cb);
       emitProgress();
       return () => {
@@ -326,11 +412,31 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     [emitProgress]
   );
 
+  const seekToSec = useCallback(
+    (sec: number) => {
+      const audio = audioRef.current;
+      if (!audio) return;
+      const dur =
+        Number.isFinite(audio.duration) && audio.duration > 0
+          ? audio.duration
+          : currentTrackRef.current?.durationSec ?? 0;
+      if (dur <= 0) return;
+      audio.currentTime = Math.max(0, Math.min(dur, sec));
+      emitProgress();
+    },
+    [emitProgress]
+  );
+
   const seekToRatio = useCallback(
     (ratio: number) => {
       const audio = audioRef.current;
-      if (!audio || !Number.isFinite(audio.duration) || audio.duration <= 0) return;
-      audio.currentTime = Math.max(0, Math.min(1, ratio)) * audio.duration;
+      if (!audio) return;
+      const dur =
+        Number.isFinite(audio.duration) && audio.duration > 0
+          ? audio.duration
+          : currentTrackRef.current?.durationSec ?? 0;
+      if (dur <= 0) return;
+      audio.currentTime = Math.max(0, Math.min(1, ratio)) * dur;
       emitProgress();
     },
     [emitProgress]
@@ -342,15 +448,18 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
         currentTrack,
         isPlaying,
         isLoading,
+        errorMessage,
         toggleTrack,
+        playTrackAtSec,
         stop,
         subscribeProgress,
         seekToRatio,
+        seekToSec,
       }}
     >
       {children}
 
-      {/* Minimal Matte OLED Floating Now-Playing Pill (zero border, zero shadow, zero blur) */}
+      {/* Floating Obsidian Now-Playing Mini Player */}
       <AnimatePresence>
         {currentTrack ? (
           <motion.div
@@ -358,12 +467,13 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 24 }}
             transition={{ type: "spring", stiffness: 360, damping: 32 }}
-            className="fixed right-4 bottom-4 left-4 z-40 mx-auto max-w-md overflow-hidden rounded-2xl bg-[#0D0D0D] md:right-6 md:bottom-6 md:left-auto md:w-[360px]"
+            className="fixed right-4 bottom-4 left-4 z-40 mx-auto max-w-md overflow-hidden rounded-2xl bg-[#0D0D0D]/95 backdrop-blur-xl md:right-6 md:bottom-6 md:left-auto md:w-[370px]"
           >
             <div className="flex items-center gap-3 p-3">
               <img
                 src={currentTrack.cover}
                 alt={currentTrack.title}
+                referrerPolicy="no-referrer"
                 className="h-11 w-11 shrink-0 rounded-xl object-cover"
               />
               <div className="min-w-0 flex-1">
@@ -375,7 +485,10 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
                     {currentTrack.artist}
                   </p>
                   <span className="text-[#666666]">·</span>
-                  <TrackTimeReadout trackId={currentTrack.id} />
+                  <TrackTimeReadout
+                    trackId={currentTrack.id}
+                    fallbackDuration={currentTrack.duration}
+                  />
                 </div>
               </div>
               <button
@@ -396,7 +509,7 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
                 type="button"
                 aria-label="Close mini player"
                 onClick={stop}
-                className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#161616] text-[#A1A1A1] transition-colors duration-150 hover:bg-[#222222] hover:text-white"
+                className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#1C1C1C] text-[#A1A1A1] transition-colors duration-150 hover:bg-[#2A2A2A] hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>

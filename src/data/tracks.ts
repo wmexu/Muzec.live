@@ -1,150 +1,106 @@
 export interface PlayableTrack {
   id: string;
+  videoId: string;
   title: string;
   artist: string;
   album: string;
-  year: string;
+  year?: string;
+  durationSec: number;
   duration: string;
+  /** Official 800x800 album cover directly from YouTube Music API */
   cover: string;
-  previewUrl: string;
-  fallbackAudioUrl: string;
   lyricsProvider: string;
   codecTag: string;
-  lyricLines: string[];
-  notes: string;
 }
 
+/**
+ * Curated full-length tracks verified directly against the live YouTube Music API (`WEB_REMIX`).
+ * Audio streams in full length via `/api/ytm/stream?v=<videoId>` (zero 30s previews).
+ * Live syllable/line synced lyrics load directly from YouLyPlus via `/api/lyrics`.
+ */
 export const SHOWCASE_TRACKS: PlayableTrack[] = [
   {
-    id: "sultans-of-swing",
-    title: "Sultans of Swing",
-    artist: "Dire Straits",
-    album: "Dire Straits",
-    year: "1978",
-    duration: "5:48",
-    cover: "/covers/sultans.jpg",
-    previewUrl:
-      "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/fd/75/02/fd75026a-5301-dbb5-f65d-b4359f7fd83d/mzaf_51370362575177613.plus.aac.p.m4a",
-    fallbackAudioUrl: "/audio/vintage_vuitton.mp3",
+    id: "ytm-AxuTd9rwEHQ",
+    videoId: "AxuTd9rwEHQ",
+    title: "Everlong",
+    artist: "Foo Fighters",
+    album: "The Colour And The Shape",
+    year: "1997",
+    durationSec: 251,
+    duration: "4:11",
+    cover:
+      "https://yt3.googleusercontent.com/SP6xIjtaVOa9HYznOKdH-Ay59tZ_JSxF_ecD5aNDzuvt0LXzD1u1kt1ZPuSfeCIv2nNwTKAGDGXCtrU=w800-h800-l90-rj",
     lyricsProvider: "YouLyPlus · Syllable Sync",
-    codecTag: "256k AAC / 160k Opus",
-    lyricLines: [
-      "You get a shiver in the dark",
-      "It's raining in the park, but meantime",
-      "South of the river you stop and you hold everything",
-      "A band is blowing Dixie, double four time",
-    ],
-    notes:
-      "Matched strictly to the studio master (never substituted with covers or live bootlegs) with syllable-accurate timing and zero-gap playback.",
+    codecTag: "YouTube Music · Full Track",
   },
   {
-    id: "let-it-happen",
-    title: "Let It Happen",
-    artist: "Tame Impala",
-    album: "Currents",
-    year: "2015",
-    duration: "7:47",
-    cover: "/covers/currents.jpg",
-    previewUrl:
-      "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/77/68/1f/77681ffc-56e6-813c-e1bc-d94a9b5893c1/mzaf_570579359857462588.plus.aac.p.m4a",
-    fallbackAudioUrl: "/audio/vintage_vuitton.mp3",
-    lyricsProvider: "Apple TTML · Side-by-Side",
-    codecTag: "256k AAC / 160k Opus",
-    lyricLines: [
-      "It's always around me, all this noise",
-      "But not nearly as loud as the voice saying",
-      "Let it happen, let it happen",
-      "It's gonna feel so good",
-    ],
-    notes:
-      "Rendered with native 120Hz smooth line glides and automatic bilingual translation aligned directly to the active system language.",
+    id: "ytm-A__cH65WRvE",
+    videoId: "A__cH65WRvE",
+    title: "Californication",
+    artist: "Red Hot Chili Peppers",
+    album: "Californication",
+    year: "1999",
+    durationSec: 330,
+    duration: "5:30",
+    cover:
+      "https://yt3.googleusercontent.com/vEzFuxLILzCtIKEdZWOwSoIfXN3462-JcZ7AYXgV7i9n06NzazzUQOloJ7ghh2Weswt7OcJQH79BI9kePA=w800-h800-l90-rj",
+    lyricsProvider: "YouLyPlus · Syllable Sync",
+    codecTag: "YouTube Music · Full Track",
   },
   {
-    id: "instant-crush",
-    title: "Instant Crush",
-    artist: "Daft Punk ft. Julian Casablancas",
-    album: "Random Access Memories",
-    year: "2013",
-    duration: "5:37",
-    cover: "/covers/ram.jpg",
-    previewUrl:
-      "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/dc/1e/c2/dc1ec21b-96a0-470c-ee89-2b09346fa847/mzaf_7827098614541126525.plus.aac.p.m4a",
-    fallbackAudioUrl: "/audio/vintage_vuitton.mp3",
-    lyricsProvider: "YouLyPlus · Word Sync",
-    codecTag: "256k AAC / 4K Video",
-    lyricLines: [
-      "I didn't want to be the one to forget",
-      "I thought of everything I'd never regret",
-      "A little time with you is all that I get",
-      "That's all we need because it's all we can take",
-    ],
-    notes:
-      "Switch from lossless-grade audio straight into the official 4K 60fps music video without restarting the track or losing your timestamp.",
+    id: "ytm-JnRw8bXVbPI",
+    videoId: "JnRw8bXVbPI",
+    title: "Bitter Sweet Symphony",
+    artist: "The Verve",
+    album: "Urban Hymns",
+    year: "1997",
+    durationSec: 358,
+    duration: "5:58",
+    cover:
+      "https://yt3.googleusercontent.com/o8FwEeFfmuLXHpKBUHcldm9joALAVwf35TT3xmVS8-X5B2bKE0o0Xd_YUqlVOXNQQLT6ie4J9X8Lck2Muw=w800-h800-l90-rj",
+    lyricsProvider: "YouLyPlus · Syllable Sync",
+    codecTag: "YouTube Music · Full Track",
   },
   {
-    id: "self-control",
-    title: "Self Control",
-    artist: "Frank Ocean",
-    album: "Blonde",
-    year: "2016",
-    duration: "4:09",
-    cover: "/covers/blonde.jpg",
-    previewUrl:
-      "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/67/d5/18/67d5185e-37e4-3e36-d345-0e8075de0407/mzaf_12338821043527808523.plus.aac.p.m4a",
-    fallbackAudioUrl: "/audio/vintage_vuitton.mp3",
-    lyricsProvider: "lrc.red · Apple TTML",
-    codecTag: "256k AAC / Offline Ready",
-    lyricLines: [
-      "Poolside convo about your summer last night",
-      "Keep a place for me, for me",
-      "I'll sleep between y'all, it's nothing",
-      "Keep a place for me",
-    ],
-    notes:
-      "Cached offline alongside all available lyrics providers in a dedicated background queue — instant 0ms playback in airplane mode.",
+    id: "ytm-oolpPmuK2I8",
+    videoId: "oolpPmuK2I8",
+    title: "Come Together",
+    artist: "The Beatles",
+    album: "Abbey Road",
+    year: "1969",
+    durationSec: 260,
+    duration: "4:20",
+    cover:
+      "https://yt3.googleusercontent.com/bmG1q9eu3ub2CtYcgArvzpiehqUpZGuLsOa_B0Bxkwxdfsk9r7nRzAQy1P5dTjqerODLxq3LycWGWW5m=w800-h800-l90-rj",
+    lyricsProvider: "YouLyPlus · Syllable Sync",
+    codecTag: "YouTube Music · Full Track",
   },
   {
-    id: "blinding-lights",
-    title: "Blinding Lights",
-    artist: "The Weeknd",
-    album: "After Hours",
-    year: "2020",
-    duration: "3:20",
-    cover: "/covers/afterhours.jpg",
-    previewUrl:
-      "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/1d/44/0d/1d440dbc-9832-08e6-080d-aa1e1bacf40c/mzaf_3600642016947675074.plus.aac.p.m4a",
-    fallbackAudioUrl: "/audio/vintage_vuitton.mp3",
-    lyricsProvider: "YouLyPlus · 123ms Fetch",
-    codecTag: "256k AAC / Discord RPC",
-    lyricLines: [
-      "I've been tryna call",
-      "I've been on my own for long enough",
-      "Maybe you can show me how to love, maybe",
-      "I'm going through withdrawals",
-    ],
-    notes:
-      "Broadcasts live track artwork, title, and synchronized timeline progress straight to Discord via the native Discord Social SDK.",
+    id: "ytm-BLZWkjBXfN8",
+    videoId: "BLZWkjBXfN8",
+    title: "In the End",
+    artist: "Linkin Park",
+    album: "Hybrid Theory",
+    year: "2000",
+    durationSec: 217,
+    duration: "3:37",
+    cover:
+      "https://yt3.googleusercontent.com/lkNJVMp3siDfSw_zVYj3tE6fQS7G6Gj2gzoxrIwS7K4TwqmL_uSBb9-PKACNLIP_7XLQib4tC5XwWbpD=w800-h800-l90-rj",
+    lyricsProvider: "YouLyPlus · Syllable Sync",
+    codecTag: "YouTube Music · Full Track",
   },
   {
-    id: "brothers-in-arms",
-    title: "Brothers In Arms",
-    artist: "Dire Straits",
-    album: "Brothers In Arms",
-    year: "1985",
-    duration: "7:00",
-    cover: "/covers/brothers.jpg",
-    previewUrl:
-      "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/22/e4/92/22e492ea-d19e-d154-d0e0-4fe4cc283996/mzaf_14466723799107475022.plus.aac.p.m4a",
-    fallbackAudioUrl: "/audio/vintage_vuitton.mp3",
-    lyricsProvider: "Colourful 3.0 · Offline AI",
-    codecTag: "256k AAC / Smart Sync",
-    lyricLines: [
-      "These mist covered mountains are a home now for me",
-      "But my home is the lowlands and always will be",
-      "Someday you'll return to your valleys and your farms",
-      "And you'll no longer burn to be brothers in arms",
-    ],
-    notes:
-      "Perceptual play/pause volume curves (220ms fade-in, 180ms fade-out) keep quiet acoustic passages effortless on the ear.",
+    id: "ytm-5oWyMakvQew",
+    videoId: "5oWyMakvQew",
+    title: "Dreams",
+    artist: "Fleetwood Mac",
+    album: "Rumours",
+    year: "1977",
+    durationSec: 258,
+    duration: "4:18",
+    cover:
+      "https://yt3.googleusercontent.com/04-WDyeMjvBMA83dVvOcYNtY1PRRYTyjfVIKcbPAFW-VyArddajFZu8WQDIVAwJiR2EnpaC21Xz8_Ybt4g=w800-h800-l90-rj",
+    lyricsProvider: "YouLyPlus · Syllable Sync",
+    codecTag: "YouTube Music · Full Track",
   },
 ];

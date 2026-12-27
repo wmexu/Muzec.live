@@ -3,6 +3,18 @@
 import React from "react";
 import { ArrowDownToLine } from "lucide-react";
 
+function GitHubMark() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="h-[18px] w-[18px] fill-current"
+      aria-hidden="true"
+    >
+      <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" />
+    </svg>
+  );
+}
+
 export function TopNav({
   version,
   releaseUrl,
@@ -11,68 +23,69 @@ export function TopNav({
   releaseUrl: string;
 }) {
   return (
-    <header className="sticky top-0 z-40 w-full bg-[#000000]">
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-5 md:px-8">
+    <header className="sticky top-0 z-40 w-full bg-black/60 backdrop-blur-2xl">
+      <div className="mx-auto flex h-20 max-w-7xl items-center justify-between gap-4 px-5 md:px-8">
+        {/* Text-only brand aligned flush with the "Music, played" line */}
         <a
           href="#"
-          className="inline-flex items-center gap-2.5 text-white transition-opacity duration-150 hover:opacity-85"
+          className="inline-flex shrink-0 items-center text-[1.375rem] font-semibold tracking-[-0.04em] text-white transition-opacity duration-150 hover:opacity-85"
         >
-          <img
-            src="/logo-nobg.png"
-            alt="muzec"
-            width={34}
-            height={20}
-            className="h-5 w-auto object-contain"
-          />
-          <span className="text-[1.0625rem] font-semibold tracking-[-0.04em] text-white">
-            muzec
-          </span>
+          muzec
         </a>
 
-        <nav
-          aria-label="Primary"
-          className="hidden items-center gap-7 text-sm font-medium text-[#A1A1A1] tracking-[-0.01em] md:flex"
-        >
-          <a
-            href="#showcase"
-            className="transition-colors duration-150 hover:text-white"
+        {/* Center frosted achromatic glass pill navigation + GitHub glass pill */}
+        <div className="hidden items-center gap-2.5 md:flex">
+          <nav
+            aria-label="Primary"
+            className="flex h-12 items-center gap-1 rounded-full bg-white/[0.075] px-2 backdrop-blur-xl"
           >
-            Showcase
-          </a>
-          <a
-            href="#listen"
-            className="transition-colors duration-150 hover:text-white"
-          >
-            Listen
-          </a>
-          <a
-            href="#architecture"
-            className="transition-colors duration-150 hover:text-white"
-          >
-            Architecture
-          </a>
-          <a
-            href="#downloads"
-            className="transition-colors duration-150 hover:text-white"
-          >
-            Downloads
-          </a>
-        </nav>
+            <a
+              href="#downloads"
+              className="rounded-full px-4 py-2 text-[15px] font-medium text-white/75 tracking-[-0.015em] transition-colors duration-150 hover:bg-white/[0.07] hover:text-white"
+            >
+              Downloads
+            </a>
+            <a
+              href="#architecture"
+              className="rounded-full px-4 py-2 text-[15px] font-medium text-white/75 tracking-[-0.015em] transition-colors duration-150 hover:bg-white/[0.07] hover:text-white"
+            >
+              Architecture
+            </a>
+            <a
+              href="#listen"
+              className="rounded-full px-4 py-2 text-[15px] font-medium text-white/75 tracking-[-0.015em] transition-colors duration-150 hover:bg-white/[0.07] hover:text-white"
+            >
+              Listen
+            </a>
+          </nav>
 
-        <div className="flex items-center gap-2">
           <a
             href={releaseUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="hidden h-9 items-center rounded-full bg-[#161616] px-4 text-xs font-medium text-[#A1A1A1] tracking-[-0.01em] transition-colors duration-150 hover:bg-[#222222] hover:text-white sm:inline-flex"
+            className="inline-flex h-12 items-center gap-2.5 rounded-full bg-white/[0.075] px-5 text-[15px] font-semibold text-white tracking-[-0.015em] backdrop-blur-xl transition-colors duration-150 hover:bg-white/[0.14]"
           >
-            GitHub
+            <GitHubMark />
+            <span>GitHub</span>
+          </a>
+        </div>
+
+        {/* Right glass action pill */}
+        <div className="flex shrink-0 items-center gap-2">
+          <a
+            href={releaseUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="GitHub"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-white/[0.075] text-white backdrop-blur-xl transition-colors duration-150 hover:bg-white/[0.14] md:hidden"
+          >
+            <GitHubMark />
           </a>
           <a
             href="#downloads"
-            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white px-4 text-xs font-semibold text-black tracking-[-0.01em] transition-colors duration-150 hover:bg-[#E5E5E5]"
+            className="inline-flex h-11 items-center gap-2 rounded-full bg-white/[0.09] px-5 text-[14.5px] font-semibold text-white tracking-[-0.015em] backdrop-blur-xl transition-colors duration-150 hover:bg-white/[0.16] md:h-12 md:px-6 md:text-[15px]"
           >
-            <ArrowDownToLine className="h-3.5 w-3.5" />
+            <ArrowDownToLine className="h-4 w-4 text-white/85" />
             <span className="tabular-nums">v{version}</span>
           </a>
         </div>

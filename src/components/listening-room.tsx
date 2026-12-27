@@ -1,74 +1,155 @@
 "use client";
 
 import React, { useState } from "react";
-import { LayoutGrid, List } from "lucide-react";
+import { LayoutGrid, List, Loader2, Search, X } from "lucide-react";
+import { SHOWCASE_TRACKS, type PlayableTrack } from "@/data/tracks";
 import ExpandableCardStandard from "@/components/expandable-card-demo-standard";
 import ExpandableCardGrid from "@/components/expandable-card-demo-grid";
 
 export function ListeningRoomSection() {
   const [view, setView] = useState<"standard" | "grid">("standard");
+  const [query, setQuery] = useState("");
+  const [tracks, setTracks] = useState<PlayableTrack[]>(SHOWCASE_TRACKS);
+  const [searching, setSearching] = useState(false);
+  const [activeQuery, setActiveQuery] = useState<string | null>(null);
+
+  const handleSearch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = query.trim();
+    if (!q) {
+      setTracks(SHOWCASE_TRACKS);
+      setActiveQuery(null);
+      return;
+    }
+
+    setSearching(true);
+    try {
+      const res = await fetch(`/api/ytm/search?q=${encodeURIComponent(q)}`);
+      if (res.ok) {
+        const data = (await res.json()) as { tracks?: PlayableTrack[] };
+        if (Array.isArray(data.tracks) && data.tracks.length > 0) {
+          setTracks(data.tracks);
+          setActiveQuery(q);
+        }
+      }
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const resetSearch = () => {
+    setQuery("");
+    setActiveQuery(null);
+    setTracks(SHOWCASE_TRACKS);
+  };
 
   return (
     <section
       id="listen"
-      className="cv-auto scroll-mt-20 w-full bg-black py-24 md:py-32"
+      className="cv-auto scroll-mt-24 w-full bg-black pt-10 pb-12 md:pt-14 md:pb-16"
     >
       <div className="mx-auto max-w-7xl px-5 md:px-8">
-        <div className="mb-12 flex flex-col justify-between gap-6 md:flex-row md:items-end">
+        <div className="mb-10 flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
           <div>
             <p className="text-sm font-medium text-[#666666] tracking-[-0.01em]">
-              Interactive preview
+              Live YouTube Music + YouLyPlus
             </p>
             <h2 className="mt-2 max-w-2xl text-[clamp(2rem,4.2vw,3.5rem)] font-semibold leading-[1.04] tracking-[-0.035em] text-white">
-              Expand any track. Press play.
+              Expand any track. Play full songs.
             </h2>
             <p className="mt-4 max-w-xl text-base text-[#A1A1A1] tracking-[-0.01em]">
-              Audition real audio directly on the page. Click any card to inspect
-              synced lyric lines, metadata, and perceptual playback fades.
+              Stream full-length YouTube Music tracks with official album
+              artwork and live syllable-synced YouLyPlus lyrics — or search any
+              song below.
             </p>
           </div>
 
-          {/* Clean matte view switcher toggling between @aceternity/expandable-card-demo-standard & grid */}
-          <div
-            role="tablist"
-            aria-label="Track view layout"
-            className="inline-flex w-fit items-center gap-1 rounded-full bg-[#0D0D0D] p-1"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={view === "standard"}
-              onClick={() => setView("standard")}
-              className={`inline-flex cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold tracking-[-0.01em] transition-colors duration-150 ${
-                view === "standard"
-                  ? "bg-white text-black"
-                  : "text-[#A1A1A1] hover:text-white"
-              }`}
+          <div className="flex flex-wrap items-center gap-3">
+            {/* Live YouTube Music Search */}
+            <form
+              onSubmit={handleSearch}
+              className="relative flex h-11 w-full items-center rounded-full bg-[#121212] px-4 sm:w-72"
             >
-              <List className="h-3.5 w-3.5" />
-              <span>List</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={view === "grid"}
-              onClick={() => setView("grid")}
-              className={`inline-flex cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold tracking-[-0.01em] transition-colors duration-150 ${
-                view === "grid"
-                  ? "bg-white text-black"
-                  : "text-[#A1A1A1] hover:text-white"
-              }`}
+              {searching ? (
+                <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#888888]" />
+              ) : (
+                <Search className="h-4 w-4 shrink-0 text-[#777777]" />
+              )}
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search YouTube Music..."
+                aria-label="Search YouTube Music"
+                className="w-full bg-transparent px-2.5 text-sm text-white placeholder-[#666666] tracking-[-0.01em] focus:outline-none"
+              />
+              {query || activeQuery ? (
+                <button
+                  type="button"
+                  onClick={resetSearch}
+                  aria-label="Clear search"
+                  className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#222222] text-[#A1A1A1] hover:text-white"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              ) : null}
+            </form>
+
+            {/* Clean matte view switcher toggling between List & Grid */}
+            <div
+              role="tablist"
+              aria-label="Track view layout"
+              className="inline-flex h-11 w-fit items-center gap-1 rounded-full bg-[#121212] p-1"
             >
-              <LayoutGrid className="h-3.5 w-3.5" />
-              <span>Grid</span>
-            </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={view === "standard"}
+                onClick={() => setView("standard")}
+                className={`inline-flex h-9 cursor-pointer items-center gap-2 rounded-full px-4 text-xs font-semibold tracking-[-0.01em] transition-colors duration-150 ${
+                  view === "standard"
+                    ? "bg-white text-black"
+                    : "text-[#A1A1A1] hover:text-white"
+                }`}
+              >
+                <List className="h-3.5 w-3.5" />
+                <span>List</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={view === "grid"}
+                onClick={() => setView("grid")}
+                className={`inline-flex h-9 cursor-pointer items-center gap-2 rounded-full px-4 text-xs font-semibold tracking-[-0.01em] transition-colors duration-150 ${
+                  view === "grid"
+                    ? "bg-white text-black"
+                    : "text-[#A1A1A1] hover:text-white"
+                }`}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+                <span>Grid</span>
+              </button>
+            </div>
           </div>
         </div>
 
+        {activeQuery ? (
+          <div className="mb-4 flex w-full items-center justify-between text-xs text-[#888888]">
+            <span>Showing YouTube Music results for &ldquo;{activeQuery}&rdquo;</span>
+            <button
+              type="button"
+              onClick={resetSearch}
+              className="cursor-pointer font-medium text-white hover:underline"
+            >
+              Reset to featured
+            </button>
+          </div>
+        ) : null}
+
         {view === "standard" ? (
-          <ExpandableCardStandard />
+          <ExpandableCardStandard tracks={tracks} />
         ) : (
-          <ExpandableCardGrid />
+          <ExpandableCardGrid tracks={tracks} />
         )}
       </div>
     </section>
