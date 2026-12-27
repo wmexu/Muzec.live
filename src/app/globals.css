@@ -1,0 +1,95 @@
+@import "tailwindcss";
+
+/*
+ * MUZEC STRICT COLOR RULE (90 / 8 / 2 Achromatic Obsidian System)
+ * ---------------------------------------------------------------
+ * 90% Void & Carbon (Structure):
+ *   --bg-canvas:   #000000  Pure OLED Black canvas
+ *   --bg-surface:  #0D0D0D  Neutral carbon cards & sheets (zero blue/purple cast)
+ *   --bg-elevated: #161616  Neutral graphite hover, pills, controls
+ *   --bg-control:  #222222  Active switches, progress tracks
+ *
+ * 8% Achromatic Ink (Typography & Actions):
+ *   --ink-primary:   #FFFFFF  Primary grotesque headings & solid actions
+ *   --ink-secondary: #A1A1A1  Body copy & metadata
+ *   --ink-tertiary:  #666666  Sub-captions, indices, timestamps
+ *
+ * <=2% Signal Accent (Restrained Warm Mineral Amber):
+ *   --accent-signal: #E5A96D  Active audio progress, subtle noise grain, hover sweep
+ *
+ * Hard Design Bans:
+ *   - ZERO borders, rings, outlines, box-shadows, drop-shadows
+ *   - ZERO neon colors, outer glow halos, heavy backdrop-blur
+ *   - ZERO positive letter-spacing (+inline spacing)
+ */
+
+:root {
+  color-scheme: dark;
+  --bg-canvas: #000000;
+  --bg-surface: #0d0d0d;
+  --bg-elevated: #161616;
+  --bg-control: #222222;
+  --ink-primary: #ffffff;
+  --ink-secondary: #a1a1a1;
+  --ink-tertiary: #666666;
+  --accent-signal: #e5a96d;
+}
+
+@theme inline {
+  --color-background: var(--bg-canvas);
+  --color-foreground: var(--ink-primary);
+  --color-surface: var(--bg-surface);
+  --color-elevated: var(--bg-elevated);
+  --color-control: var(--bg-control);
+  --color-ink-primary: var(--ink-primary);
+  --color-ink-secondary: var(--ink-secondary);
+  --color-ink-tertiary: var(--ink-tertiary);
+  --color-signal: var(--accent-signal);
+  --font-sans: var(--font-geist-sans), var(--font-inter), "Geist", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-inter: var(--font-inter), "Inter", sans-serif;
+}
+
+html {
+  background-color: #000000;
+  color: #ffffff;
+  scroll-behavior: smooth;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  background-color: #000000;
+  color: #ffffff;
+  font-family: var(--font-geist-sans), var(--font-inter), "Geist", "Inter", sans-serif;
+  letter-spacing: -0.01em;
+  overflow-x: hidden;
+  selection-background-color: #ffffff;
+}
+
+::selection {
+  background-color: #ffffff;
+  color: #000000;
+}
+
+/* Hide scrollbars cleanly while keeping smooth native scrolling */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* GPU-friendly below-the-fold rendering optimization */
+.cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 720px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
