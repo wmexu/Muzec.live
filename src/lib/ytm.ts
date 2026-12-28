@@ -9,6 +9,9 @@ const ANDROID_VR_UA =
 const IOS_UA =
   "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)";
 
+// Pre-accepted consent cookie so cloud/EU Vercel regions bypass consent.youtube.com redirects
+const CONSENT_COOKIE = "SOCS=CAESEwgDEgk2ODE3MTM0OTQaAmVuIAEaBgiA_LyaBg";
+
 interface YtmBootstrap {
   apiKey: string;
   clientVersion: string;
@@ -40,7 +43,7 @@ export async function getYoutubeVisitorData(force = false): Promise<string> {
   }
   try {
     const res = await fetch("https://www.youtube.com/sw.js_data", {
-      headers: { "User-Agent": CHROME_UA },
+      headers: { "User-Agent": CHROME_UA, Cookie: CONSENT_COOKIE },
       cache: "no-store",
       signal: AbortSignal.timeout(6000),
     });
@@ -82,6 +85,7 @@ export async function getYtmBootstrap(force = false): Promise<YtmBootstrap> {
       headers: {
         "User-Agent": CHROME_UA,
         "Accept-Language": "en-US,en;q=0.9",
+        Cookie: CONSENT_COOKIE,
       },
       cache: "no-store",
       signal: AbortSignal.timeout(7000),
@@ -144,6 +148,7 @@ export async function searchYtmSongs(
       Origin: "https://music.youtube.com",
       Referer: "https://music.youtube.com/",
       "Accept-Language": "en-US,en;q=0.9",
+      Cookie: CONSENT_COOKIE,
     },
     body: JSON.stringify({
       context: {
@@ -156,7 +161,6 @@ export async function searchYtmSongs(
         },
       },
       query: clean,
-      // Official YTM "Songs" filter param (matches studio masters & album art)
       params: "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D",
     }),
     cache: "no-store",
@@ -205,11 +209,17 @@ export async function searchYtmSongs(
           "";
 
         if (videoId.length === 11 && !seen.has(videoId)) {
-          const flex = (renderer.flexColumns as Array<{
-            musicResponsiveListItemFlexColumnRenderer?: {
-              text?: { runs?: Array<{ text?: string; navigationEndpoint?: { browseEndpoint?: { browseId?: string } } }> };
-            };
-          }>) ?? [];
+          const flex =
+            (renderer.flexColumns as Array<{
+              musicResponsiveListItemFlexColumnRenderer?: {
+                text?: {
+                  runs?: Array<{
+                    text?: string;
+                    navigationEndpoint?: { browseEndpoint?: { browseId?: string } };
+                  }>;
+                };
+              };
+            }>) ?? [];
 
           const titleRuns =
             flex[0]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs ?? [];
@@ -287,6 +297,93 @@ export async function searchYtmSongs(
   return results;
 }
 
+/**
+ * Finds an alternate embeddable YouTube videoId when a specific track disables embedding (YT error 101/150).
+ * Verifies embeddability via YouTube's public oEmbed endpoint (works from all cloud/Vercel IPs).
+ */
+export async function findEmbeddableAltVideoId(
+  title: string,
+  artist: string,
+  excludeVideoId?: string
+): Promise<string | null> {
+  const query = `${title} ${artist} audio`.trim();
+  if (!query) return null;
+
+  try {
+    const boot = await getYtmBootstrap(false);
+    const url = boot.apiKey
+      ? `https://www.youtube.com/youtubei/v1/search?key=${encodeURIComponent(boot.apiKey)}&prettyPrint=false`
+      : "https://www.youtube.com/youtubei/v1/search?prettyPrint=false";
+
+    const res = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "User-Agent": CHROME_UA,
+        "Accept-Language": "en-US,en;q=0.9",
+        Cookie: CONSENT_COOKIE,
+      },
+      body: JSON.stringify({
+        context: {
+          client: {
+            clientName: "WEB",
+            clientVersion: "2.20261222.00.00",
+            hl: "en",
+            gl: "US",
+          },
+        },
+        query,
+      }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(7000),
+    });
+
+    if (!res.ok) return null;
+    const json = (await res.json()) as unknown;
+
+    const candidates: string[] = [];
+    const seen = new Set<string>();
+    if (excludeVideoId) seen.add(excludeVideoId);
+
+    function walk(node: unknown) {
+      if (!node || candidates.length >= 6) return;
+      if (Array.isArray(node)) {
+        for (const item of node) walk(item);
+        return;
+      }
+      if (typeof node === "object") {
+        const obj = node as Record<string, unknown>;
+        const vr = obj.videoRenderer as { videoId?: string } | undefined;
+        if (vr?.videoId && vr.videoId.length === 11 && !seen.has(vr.videoId)) {
+          seen.add(vr.videoId);
+          candidates.push(vr.videoId);
+        }
+        for (const v of Object.values(obj)) walk(v);
+      }
+    }
+    walk(json);
+
+    for (const vid of candidates) {
+      try {
+        const oe = await fetch(
+          `https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${vid}&format=json`,
+          {
+            headers: { "User-Agent": CHROME_UA },
+            signal: AbortSignal.timeout(3500),
+          }
+        );
+        if (oe.ok) return vid;
+      } catch {
+        continue;
+      }
+    }
+  } catch {
+    return null;
+  }
+
+  return null;
+}
+
 interface AdaptiveFormat {
   itag?: number;
   url?: string;
@@ -313,9 +410,10 @@ function pickBestAudioFormat(formats: AdaptiveFormat[]): AdaptiveFormat | null {
   );
   if (!audio.length) return null;
 
-  // Prefer mp4a.40.2 (128k AAC-LC, universal browser support), then any audio/mp4, then webm/opus
   const aacLc = audio
-    .filter((f) => f.mimeType!.includes("audio/mp4") && f.mimeType!.includes("mp4a.40.2"))
+    .filter(
+      (f) => f.mimeType!.includes("audio/mp4") && f.mimeType!.includes("mp4a.40.2")
+    )
     .sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0));
   if (aacLc.length) return aacLc[0];
 
@@ -402,6 +500,19 @@ export async function resolveYtmAudioStream(
         ...(visitorData ? { visitorData } : {}),
       },
     },
+    {
+      name: "TV_EMBED",
+      ua: CHROME_UA,
+      clientId: "85",
+      clientVersion: "2.0",
+      client: {
+        clientName: "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
+        clientVersion: "2.0",
+        hl: "en",
+        gl: "US",
+        ...(visitorData ? { visitorData } : {}),
+      },
+    },
   ];
 
   for (const cfg of clients) {
@@ -411,6 +522,7 @@ export async function resolveYtmAudioStream(
         "User-Agent": cfg.ua,
         "X-YouTube-Client-Name": cfg.clientId,
         "X-YouTube-Client-Version": cfg.clientVersion,
+        Cookie: CONSENT_COOKIE,
       };
       if (visitorData) headers["X-Goog-Visitor-Id"] = visitorData;
 
@@ -420,7 +532,12 @@ export async function resolveYtmAudioStream(
           method: "POST",
           headers,
           body: JSON.stringify({
-            context: { client: cfg.client },
+            context: {
+              client: cfg.client,
+              ...(cfg.name === "TV_EMBED"
+                ? { thirdParty: { embedUrl: "https://muzec.live/" } }
+                : {}),
+            },
             videoId,
             contentCheckOk: true,
             racyCheckOk: true,
