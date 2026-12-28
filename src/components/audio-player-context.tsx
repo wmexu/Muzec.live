@@ -8,9 +8,13 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { Pause, Play, X, Loader2 } from "lucide-react";
 import { SHOWCASE_TRACKS, type PlayableTrack } from "@/data/tracks";
+import { MagicCard } from "@/components/ui/magic-card";
+import { SyncedLyricsView } from "@/components/synced-lyrics-view";
+import { useOutsideClick } from "@/hooks/use-outside-click";
 
 interface YtPlayerInstance {
   loadVideoById: (opts: { videoId: string; startSeconds?: number }) => void;
@@ -42,14 +46,6 @@ interface YtApiGlobal {
       };
     }
   ) => YtPlayerInstance;
-  PlayerState?: {
-    UNSTARTED: number;
-    ENDED: number;
-    PLAYING: number;
-    PAUSED: number;
-    BUFFERING: number;
-    CUED: number;
-  };
 }
 
 declare global {
@@ -61,6 +57,8 @@ declare global {
 
 interface AudioPlayerContextValue {
   currentTrack: PlayableTrack | null;
+  expandedTrack: PlayableTrack | null;
+  openExpandedTrack: (track: PlayableTrack | null) => void;
   isPlaying: boolean;
   isLoading: boolean;
   errorMessage: string | null;
@@ -72,6 +70,7 @@ interface AudioPlayerContextValue {
   ) => () => void;
   seekToRatio: (ratio: number) => void;
   seekToSec: (sec: number) => void;
+  previewScrubRatio: (ratio: number | null) => void;
 }
 
 const AudioPlayerContext = createContext<AudioPlayerContextValue | null>(null);
@@ -93,49 +92,152 @@ export function formatTime(sec: number): string {
 }
 
 /**
- * Isolated 120fps progress bar — updates transform via ref + rAF without parent re-renders.
+ * Isolated 120fps scrubber bar with full mouse & touch drag support (pointer capture).
+ * Updates bar & thumb transform via refs + rAF without parent React re-renders.
  */
 export function TrackProgressHairline({
   trackId,
   className = "",
   interactive = false,
+  showThumb = false,
 }: {
   trackId: string;
   className?: string;
   interactive?: boolean;
+  showThumb?: boolean;
 }) {
-  const { currentTrack, subscribeProgress, seekToRatio } = useAudioPlayer();
+  const { currentTrack, subscribeProgress, seekToRatio, previewScrubRatio } =
+    useAudioPlayer();
+  const trackRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
+  const thumbRef = useRef<HTMLDivElement>(null);
+  const draggingRef = useRef(false);
+  const lastRatioRef = useRef(0);
+  const [isDragging, setIsDragging] = useState(false);
+
   const isCurrent = currentTrack?.id === trackId;
+
+  const paintRatio = useCallback((ratio: number) => {
+    const clamped = Math.max(0, Math.min(1, ratio));
+    lastRatioRef.current = clamped;
+    if (barRef.current) {
+      barRef.current.style.transform = `scaleX(${clamped})`;
+    }
+    if (thumbRef.current) {
+      thumbRef.current.style.left = `${clamped * 100}%`;
+    }
+  }, []);
 
   useEffect(() => {
     if (!isCurrent) {
-      if (barRef.current) {
-        barRef.current.style.transform = "scaleX(0)";
-      }
+      paintRatio(0);
       return;
     }
     return subscribeProgress((ratio) => {
-      if (barRef.current) {
-        barRef.current.style.transform = `scaleX(${Math.max(0, Math.min(1, ratio))})`;
+      if (!draggingRef.current) {
+        paintRatio(ratio);
       }
     });
-  }, [isCurrent, subscribeProgress]);
+  }, [isCurrent, subscribeProgress, paintRatio]);
 
-  const handleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+  const ratioFromClientX = (clientX: number): number => {
+    const rect = trackRef.current?.getBoundingClientRect();
+    if (!rect || rect.width <= 0) return lastRatioRef.current;
+    return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!interactive || !isCurrent) return;
     e.stopPropagation();
-    const rect = e.currentTarget.getBoundingClientRect();
-    if (rect.width <= 0) return;
-    seekToRatio((e.clientX - rect.left) / rect.width);
+    e.preventDefault();
+    draggingRef.current = true;
+    setIsDragging(true);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if unsupported
+    }
+    const r = ratioFromClientX(e.clientX);
+    paintRatio(r);
+    previewScrubRatio(r);
   };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!draggingRef.current || !interactive || !isCurrent) return;
+    e.stopPropagation();
+    const r = ratioFromClientX(e.clientX);
+    paintRatio(r);
+    previewScrubRatio(r);
+  };
+
+  const finishDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!draggingRef.current) return;
+    e.stopPropagation();
+    draggingRef.current = false;
+    setIsDragging(false);
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // ignore
+    }
+    const r = ratioFromClientX(e.clientX);
+    paintRatio(r);
+    previewScrubRatio(null);
+    seekToRatio(r);
+  };
+
+  if (interactive) {
+    return (
+      <div
+        ref={trackRef}
+        role="slider"
+        aria-label="Seek audio position"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(lastRatioRef.current * 100)}
+        onClick={(e) => e.stopPropagation()}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={finishDrag}
+        onPointerCancel={finishDrag}
+        className={`group/scrub relative flex w-full select-none touch-none items-center py-2.5 -my-2.5 ${
+          isCurrent ? "cursor-pointer" : "cursor-default"
+        } ${className}`}
+      >
+        <div
+          className={`relative w-full overflow-hidden rounded-full bg-[#222222] transition-[height] duration-150 ${
+            isDragging
+              ? "h-[6px]"
+              : "h-[4px] group-hover/scrub:h-[6px]"
+          }`}
+        >
+          <div
+            ref={barRef}
+            className="h-full w-full origin-left bg-white will-change-transform"
+            style={{ transform: "scaleX(0)" }}
+          />
+        </div>
+        {showThumb && isCurrent ? (
+          <div
+            ref={thumbRef}
+            className={`pointer-events-none absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white transition-transform duration-150 ${
+              isDragging
+                ? "scale-110 opacity-100"
+                : "scale-75 opacity-0 group-hover/scrub:scale-100 group-hover/scrub:opacity-100"
+            }`}
+            style={{ left: "0%" }}
+          />
+        ) : null}
+      </div>
+    );
+  }
 
   return (
     <div
-      onClick={handleClick}
-      className={`relative h-[4px] w-full overflow-hidden rounded-full bg-[#222222] ${
-        interactive && isCurrent ? "cursor-pointer" : ""
-      } ${className}`}
+      ref={trackRef}
+      className={`relative h-[3px] w-full overflow-hidden rounded-full bg-[#222222] ${className}`}
     >
       <div
         ref={barRef}
@@ -229,10 +331,9 @@ function loadYouTubeIframeApi(): Promise<YtApiGlobal> {
 
 /**
  * Resilient full-length YouTube Music player:
- * - Primary engine: Official YouTube IFrame Player API running directly in the user's browser
- *   (immune to Vercel/cloud datacenter IP blocks, zero 403/bot errors, zero serverless limits, full-length songs).
- * - 120fps interpolated clock drives silky scrubber + real YouLyPlus syllable karaoke sync.
- * - Automatic fallbacks: alternate embeddable YouTube ID (`/api/ytm/embed-alt`) -> HTML5 `<audio>` (`/api/ytm/stream`).
+ * - Official YouTube IFrame Player API primary engine (immune to Vercel datacenter IP blocks)
+ * - Unified expanded track modal reachable from track cards OR by clicking the bottom-right mini-player
+ * - Full mouse/touch drag scrubbing on timeline + MagicCard rainbow outline & flashlight hover on mini-player
  */
 export function AudioPlayerProvider({ children }: { children: React.ReactNode }) {
   const ytHostRef = useRef<HTMLDivElement | null>(null);
@@ -249,10 +350,10 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     Set<(progress: number, currentSec: number, durationSec: number) => void>
   >(new Set());
 
-  // 120fps clock interpolation anchor for YouTube IFrame Player
   const anchorMediaSecRef = useRef(0);
   const anchorPerfMsRef = useRef(0);
   const lastYtRawSecRef = useRef(-1);
+  const scrubPreviewRatioRef = useRef<number | null>(null);
 
   const pendingYtLoadRef = useRef<{ videoId: string; startSec: number } | null>(
     null
@@ -260,19 +361,46 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
   const triedEmbedAltRef = useRef(false);
   const pendingHtmlSeekRef = useRef<number | null>(null);
   const wantPlayRef = useRef(false);
-  const loadedYtVideoIdRef = useRef<string | null>(SHOWCASE_TRACKS[0]?.videoId ?? null);
+  const loadedYtVideoIdRef = useRef<string | null>(
+    SHOWCASE_TRACKS[0]?.videoId ?? null
+  );
 
   const [currentTrack, setCurrentTrack] = useState<PlayableTrack | null>(null);
+  const [expandedTrack, setExpandedTrack] = useState<PlayableTrack | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const modalRef = useRef<HTMLDivElement>(null);
   const currentTrackRef = useRef<PlayableTrack | null>(null);
   const isPlayingRef = useRef(false);
 
   useEffect(() => {
     isPlayingRef.current = isPlaying;
   }, [isPlaying]);
+
+  // Body scroll lock & Escape close for unified expanded modal
+  useEffect(() => {
+    if (!expandedTrack) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setExpandedTrack(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [expandedTrack]);
+
+  useOutsideClick(modalRef, () => setExpandedTrack(null));
+
+  const openExpandedTrack = useCallback((track: PlayableTrack | null) => {
+    setExpandedTrack(track);
+  }, []);
 
   const getPlaybackClock = useCallback((): { cur: number; dur: number } => {
     const track = currentTrackRef.current;
@@ -330,9 +458,23 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
 
   const emitProgress = useCallback(() => {
     const { cur, dur } = getPlaybackClock();
+    const preview = scrubPreviewRatioRef.current;
+    if (preview !== null && dur > 0) {
+      const previewSec = preview * dur;
+      listenersRef.current.forEach((cb) => cb(preview, previewSec, dur));
+      return;
+    }
     const ratio = dur > 0 ? cur / dur : 0;
     listenersRef.current.forEach((cb) => cb(ratio, cur, dur));
   }, [getPlaybackClock]);
+
+  const previewScrubRatio = useCallback(
+    (ratio: number | null) => {
+      scrubPreviewRatioRef.current = ratio;
+      emitProgress();
+    },
+    [emitProgress]
+  );
 
   const animateVolume = useCallback(
     (targetPct: number, durationMs: number, onDone?: () => void) => {
@@ -486,7 +628,7 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     };
   }, [emitProgress]);
 
-  // Preload & initialize Official YouTube IFrame Player API on client mount
+  // Preload & initialize Official YouTube IFrame Player API on mount
   useEffect(() => {
     let disposed = false;
 
@@ -526,7 +668,11 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
                 // ignore
               }
               const pending = pendingYtLoadRef.current;
-              if (pending && activeEngineRef.current === "yt" && wantPlayRef.current) {
+              if (
+                pending &&
+                activeEngineRef.current === "yt" &&
+                wantPlayRef.current
+              ) {
                 pendingYtLoadRef.current = null;
                 anchorMediaSecRef.current = pending.startSec;
                 anchorPerfMsRef.current = performance.now();
@@ -540,7 +686,6 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
             },
             onStateChange: ({ data, target }) => {
               if (disposed || activeEngineRef.current !== "yt") return;
-              // -1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering, 5 cued
               if (data === 1) {
                 const raw = target.getCurrentTime() || 0;
                 anchorMediaSecRef.current = raw;
@@ -566,7 +711,11 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
                 setIsLoading(false);
                 setIsPlaying(false);
                 emitProgress();
-              } else if (data === 5 && currentTrackRef.current && wantPlayRef.current) {
+              } else if (
+                data === 5 &&
+                currentTrackRef.current &&
+                wantPlayRef.current
+              ) {
                 try {
                   target.playVideo();
                 } catch {
@@ -583,8 +732,10 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
                 return;
               }
 
-              // Error 101 / 150 = embed disabled by label -> try official embeddable alt first, then HTML5 stream
-              if ((data === 101 || data === 150 || data === 100) && !triedEmbedAltRef.current) {
+              if (
+                (data === 101 || data === 150 || data === 100) &&
+                !triedEmbedAltRef.current
+              ) {
                 triedEmbedAltRef.current = true;
                 const params = new URLSearchParams({
                   title: track.title,
@@ -594,8 +745,14 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
                 fetch(`/api/ytm/embed-alt?${params.toString()}`)
                   .then((r) => (r.ok ? r.json() : null))
                   .then((json: { videoId?: string | null } | null) => {
-                    if (disposed || currentTrackRef.current?.id !== track.id) return;
-                    if (json?.videoId && ytPlayerRef.current && ytReadyRef.current) {
+                    if (disposed || currentTrackRef.current?.id !== track.id)
+                      return;
+                    if (
+                      json?.videoId &&
+                      ytPlayerRef.current &&
+                      ytReadyRef.current
+                    ) {
+                      loadedYtVideoIdRef.current = json.videoId;
                       ytPlayerRef.current.loadVideoById({
                         videoId: json.videoId,
                         startSeconds: anchorMediaSecRef.current,
@@ -642,7 +799,6 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     };
   }, [animateVolume, emitProgress, startHtmlAudioFallback]);
 
-  // 120fps rAF progress publisher while playing
   useEffect(() => {
     if (!isPlaying) {
       cancelAnimationFrame(progressRafRef.current);
@@ -670,7 +826,6 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
       anchorPerfMsRef.current = performance.now();
       lastYtRawSecRef.current = startAtSec;
 
-      // Stop HTML audio if previously active
       if (htmlAudioRef.current) {
         htmlAudioRef.current.pause();
       }
@@ -699,13 +854,11 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
           emitProgress();
           return;
         } catch {
-          // fall through to HTML fallback if iframe threw
           startHtmlAudioFallback(track, startAtSec);
           return;
         }
       }
 
-      // YouTube API still booting (<300ms after initial page load): queue for onReady
       pendingYtLoadRef.current = { videoId: track.videoId, startSec: startAtSec };
       emitProgress();
     },
@@ -800,6 +953,7 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
           }
         } else if (ytPlayerRef.current && ytReadyRef.current) {
           try {
+            wantPlayRef.current = true;
             ytPlayerRef.current.unMute();
             ytPlayerRef.current.seekTo(targetSec, true);
             if (!isPlaying) {
@@ -826,6 +980,7 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     wantPlayRef.current = false;
     pendingYtLoadRef.current = null;
     pendingHtmlSeekRef.current = null;
+    scrubPreviewRatioRef.current = null;
 
     if (activeEngineRef.current === "html" && htmlAudioRef.current) {
       const audio = htmlAudioRef.current;
@@ -903,6 +1058,8 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     <AudioPlayerContext.Provider
       value={{
         currentTrack,
+        expandedTrack,
+        openExpandedTrack,
         isPlaying,
         isLoading,
         errorMessage,
@@ -912,18 +1069,140 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
         subscribeProgress,
         seekToRatio,
         seekToSec,
+        previewScrubRatio,
       }}
     >
       {children}
 
-      {/* Offscreen zero-chrome YouTube IFrame audio engine (runs on user's residential IP, works on Vercel/everywhere) */}
+      {/* Offscreen zero-chrome YouTube IFrame audio engine */}
       <div
         ref={ytHostRef}
         aria-hidden="true"
         className="pointer-events-none fixed bottom-0 -left-[9999px] h-[200px] w-[200px] overflow-hidden opacity-[0.001]"
       />
 
-      {/* Floating Obsidian Now-Playing Mini Player */}
+      {/* Unified Portaled Expanded Track Modal (opens from any List/Grid card OR clicking the mini-player) */}
+      {typeof document !== "undefined"
+        ? createPortal(
+            <>
+              <AnimatePresence>
+                {expandedTrack ? (
+                  <motion.div
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.18 }}
+                    className="fixed inset-0 z-[100] h-full w-full bg-black/82 backdrop-blur-sm"
+                  />
+                ) : null}
+              </AnimatePresence>
+
+              <AnimatePresence>
+                {expandedTrack ? (
+                  <div className="fixed inset-0 z-[110] grid place-items-center p-4">
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.96, y: 12 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.96, y: 10 }}
+                      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                      ref={modalRef}
+                      className="relative flex max-h-[90vh] w-full max-w-[560px] flex-col overflow-hidden rounded-3xl bg-[#0D0D0D]"
+                    >
+                      <button
+                        type="button"
+                        aria-label="Close track detail"
+                        onClick={() => setExpandedTrack(null)}
+                        className="absolute top-4 right-4 z-20 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-black/65 text-white backdrop-blur-md transition-colors duration-150 hover:bg-black"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+
+                      <div className="flex flex-col gap-5 overflow-y-auto p-6 no-scrollbar">
+                        <div className="flex items-center gap-4 pr-10">
+                          <div className="h-24 w-24 shrink-0 overflow-hidden rounded-2xl bg-[#161616]">
+                            <img
+                              src={expandedTrack.cover}
+                              alt={expandedTrack.title}
+                              referrerPolicy="no-referrer"
+                              className="h-full w-full object-cover"
+                            />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <h3 className="line-clamp-2 text-xl font-semibold text-white tracking-[-0.03em] sm:text-2xl">
+                              {expandedTrack.title}
+                            </h3>
+                            <p className="mt-1 truncate text-sm text-[#A1A1A1] tracking-[-0.01em]">
+                              {expandedTrack.artist} · {expandedTrack.album}
+                            </p>
+                            <div className="mt-3 flex items-center gap-2.5">
+                              {(() => {
+                                const activePlaying =
+                                  currentTrack?.id === expandedTrack.id &&
+                                  isPlaying;
+                                const activeLoading =
+                                  currentTrack?.id === expandedTrack.id &&
+                                  isLoading;
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleTrack(expandedTrack)}
+                                    className="inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-full bg-white px-5 py-2 text-sm font-semibold text-black tracking-[-0.01em] transition-transform duration-150 hover:bg-[#E5E5E5] active:scale-95"
+                                  >
+                                    {activeLoading ? (
+                                      <Loader2 className="h-4 w-4 animate-spin" />
+                                    ) : activePlaying ? (
+                                      <Pause className="h-4 w-4 fill-current" />
+                                    ) : (
+                                      <Play className="h-4 w-4 fill-current" />
+                                    )}
+                                    {activePlaying ? "Pause" : "Play full song"}
+                                  </button>
+                                );
+                              })()}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Draggable 120fps timeline scrubber */}
+                        <div className="space-y-2.5">
+                          <TrackProgressHairline
+                            trackId={expandedTrack.id}
+                            interactive
+                            showThumb
+                          />
+                          <div className="flex items-center justify-between text-xs text-[#777777] tracking-[-0.01em]">
+                            <span>{expandedTrack.codecTag}</span>
+                            {currentTrack?.id === expandedTrack.id ? (
+                              <TrackTimeReadout
+                                trackId={expandedTrack.id}
+                                fallbackDuration={expandedTrack.duration}
+                              />
+                            ) : (
+                              <span className="tabular-nums">
+                                0:00 / {expandedTrack.duration}
+                              </span>
+                            )}
+                          </div>
+                          {currentTrack?.id === expandedTrack.id &&
+                          errorMessage ? (
+                            <p className="text-xs text-white/70">
+                              {errorMessage}
+                            </p>
+                          ) : null}
+                        </div>
+
+                        <SyncedLyricsView track={expandedTrack} />
+                      </div>
+                    </motion.div>
+                  </div>
+                ) : null}
+              </AnimatePresence>
+            </>,
+            document.body
+          )
+        : null}
+
+      {/* Floating Now-Playing Mini Player with MagicCard rainbow outline, flashlight hover & click-to-expand */}
       <AnimatePresence>
         {currentTrack ? (
           <motion.div
@@ -931,54 +1210,68 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 24 }}
             transition={{ type: "spring", stiffness: 360, damping: 32 }}
-            className="fixed right-4 bottom-4 left-4 z-40 mx-auto max-w-md overflow-hidden rounded-2xl bg-[#0D0D0D]/95 backdrop-blur-xl md:right-6 md:bottom-6 md:left-auto md:w-[370px]"
+            className="fixed right-4 bottom-4 left-4 z-40 mx-auto max-w-md md:right-6 md:bottom-6 md:left-auto md:w-[376px]"
           >
-            <div className="flex items-center gap-3 p-3">
-              <img
-                src={currentTrack.cover}
-                alt={currentTrack.title}
-                referrerPolicy="no-referrer"
-                className="h-11 w-11 shrink-0 rounded-xl object-cover"
-              />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-semibold text-white tracking-[-0.02em]">
-                  {currentTrack.title}
-                </p>
-                <div className="flex items-center gap-2">
-                  <p className="truncate text-xs text-[#A1A1A1] tracking-[-0.01em]">
-                    {currentTrack.artist}
+            <MagicCard
+              className="w-full cursor-pointer rounded-2xl"
+              gradientColor="#262626"
+              onClick={() => openExpandedTrack(currentTrack)}
+            >
+              <div className="flex items-center gap-3 p-3">
+                <img
+                  src={currentTrack.cover}
+                  alt={currentTrack.title}
+                  referrerPolicy="no-referrer"
+                  className="h-11 w-11 shrink-0 rounded-xl object-cover"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-white tracking-[-0.02em]">
+                    {currentTrack.title}
                   </p>
-                  <span className="text-[#666666]">·</span>
-                  <TrackTimeReadout
-                    trackId={currentTrack.id}
-                    fallbackDuration={currentTrack.duration}
-                  />
+                  <div className="flex items-center gap-2">
+                    <p className="truncate text-xs text-[#A1A1A1] tracking-[-0.01em]">
+                      {currentTrack.artist}
+                    </p>
+                    <span className="text-[#666666]">·</span>
+                    <TrackTimeReadout
+                      trackId={currentTrack.id}
+                      fallbackDuration={currentTrack.duration}
+                    />
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  aria-label={isPlaying ? "Pause track" : "Play track"}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleTrack(currentTrack);
+                  }}
+                  className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-white text-black transition-transform duration-150 active:scale-95"
+                >
+                  {isLoading ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : isPlaying ? (
+                    <Pause className="h-4 w-4 fill-current" />
+                  ) : (
+                    <Play className="h-4 w-4 translate-x-[1px] fill-current" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  aria-label="Close mini player"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    stop();
+                  }}
+                  className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#1C1C1C] text-[#A1A1A1] transition-colors duration-150 hover:bg-[#2A2A2A] hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                aria-label={isPlaying ? "Pause track" : "Play track"}
-                onClick={() => toggleTrack(currentTrack)}
-                className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-white text-black transition-transform duration-150 active:scale-95"
-              >
-                {isLoading ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : isPlaying ? (
-                  <Pause className="h-4 w-4 fill-current" />
-                ) : (
-                  <Play className="h-4 w-4 translate-x-[1px] fill-current" />
-                )}
-              </button>
-              <button
-                type="button"
-                aria-label="Close mini player"
-                onClick={stop}
-                className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#1C1C1C] text-[#A1A1A1] transition-colors duration-150 hover:bg-[#2A2A2A] hover:text-white"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <TrackProgressHairline trackId={currentTrack.id} interactive />
+              <div className="px-3 pb-2.5">
+                <TrackProgressHairline trackId={currentTrack.id} interactive />
+              </div>
+            </MagicCard>
           </motion.div>
         ) : null}
       </AnimatePresence>
