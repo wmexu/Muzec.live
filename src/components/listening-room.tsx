@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { LayoutGrid, List, Loader2, Search, X } from "lucide-react";
 import { SHOWCASE_TRACKS, type PlayableTrack } from "@/data/tracks";
 import ExpandableCardStandard from "@/components/expandable-card-demo-standard";
@@ -13,18 +13,31 @@ export function ListeningRoomSection() {
   const [searching, setSearching] = useState(false);
   const [activeQuery, setActiveQuery] = useState<string | null>(null);
 
-  const handleSearch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const q = query.trim();
+  const debounceRef = useRef<number | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const lastSubmittedRef = useRef<string>("");
+
+  const runSearch = useCallback(async (raw: string) => {
+    const q = raw.trim();
     if (!q) {
+      abortRef.current?.abort();
+      lastSubmittedRef.current = "";
       setTracks(SHOWCASE_TRACKS);
       setActiveQuery(null);
+      setSearching(false);
       return;
     }
 
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    lastSubmittedRef.current = q;
+
     setSearching(true);
     try {
-      const res = await fetch(`/api/ytm/search?q=${encodeURIComponent(q)}`);
+      const res = await fetch(`/api/ytm/search?q=${encodeURIComponent(q)}`, {
+        signal: controller.signal,
+      });
       if (res.ok) {
         const data = (await res.json()) as { tracks?: PlayableTrack[] };
         if (Array.isArray(data.tracks) && data.tracks.length > 0) {
@@ -32,15 +45,75 @@ export function ListeningRoomSection() {
           setActiveQuery(q);
         }
       }
+    } catch (err) {
+      if ((err as Error)?.name === "AbortError") return;
     } finally {
-      setSearching(false);
+      if (abortRef.current === controller) {
+        setSearching(false);
+      }
     }
+  }, []);
+
+  // Auto-search 2 seconds after typing stops (or reset immediately when cleared)
+  useEffect(() => {
+    if (debounceRef.current !== null) {
+      window.clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
+
+    const q = query.trim();
+    if (!q) {
+      if (lastSubmittedRef.current !== "") {
+        abortRef.current?.abort();
+        lastSubmittedRef.current = "";
+        setTracks(SHOWCASE_TRACKS);
+        setActiveQuery(null);
+        setSearching(false);
+      }
+      return;
+    }
+
+    if (q === lastSubmittedRef.current) return;
+
+    debounceRef.current = window.setTimeout(() => {
+      debounceRef.current = null;
+      void runSearch(q);
+    }, 2000);
+
+    return () => {
+      if (debounceRef.current !== null) {
+        window.clearTimeout(debounceRef.current);
+        debounceRef.current = null;
+      }
+    };
+  }, [query, runSearch]);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (debounceRef.current !== null) {
+      window.clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
+    void runSearch(query);
   };
 
   const resetSearch = () => {
+    if (debounceRef.current !== null) {
+      window.clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
+    abortRef.current?.abort();
+    lastSubmittedRef.current = "";
     setQuery("");
     setActiveQuery(null);
     setTracks(SHOWCASE_TRACKS);
+    setSearching(false);
   };
 
   return (
@@ -65,9 +138,9 @@ export function ListeningRoomSection() {
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            {/* Live YouTube Music Search */}
+            {/* Live YouTube Music Search (auto-searches 2s after typing stops or immediately on Enter) */}
             <form
-              onSubmit={handleSearch}
+              onSubmit={handleSubmit}
               className="relative flex h-11 w-full items-center rounded-full bg-[#121212] px-4 sm:w-72"
             >
               {searching ? (

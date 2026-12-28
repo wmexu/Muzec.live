@@ -202,7 +202,7 @@ export function TrackProgressHairline({
         onPointerMove={handlePointerMove}
         onPointerUp={finishDrag}
         onPointerCancel={finishDrag}
-        className={`group/scrub relative flex w-full select-none touch-none items-center py-2.5 -my-2.5 ${
+        className={`group/scrub relative flex w-full select-none touch-none items-center py-2 ${
           isCurrent ? "cursor-pointer" : "cursor-default"
         } ${className}`}
       >
@@ -1164,13 +1164,13 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
                         </div>
 
                         {/* Draggable 120fps timeline scrubber */}
-                        <div className="space-y-2.5">
+                        <div className="space-y-1.5">
                           <TrackProgressHairline
                             trackId={expandedTrack.id}
                             interactive
                             showThumb
                           />
-                          <div className="flex items-center justify-between text-xs text-[#777777] tracking-[-0.01em]">
+                          <div className="flex items-center justify-between pt-0.5 text-xs text-[#777777] tracking-[-0.01em]">
                             <span>{expandedTrack.codecTag}</span>
                             {currentTrack?.id === expandedTrack.id ? (
                               <TrackTimeReadout
