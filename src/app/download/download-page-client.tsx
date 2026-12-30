@@ -1,11 +1,17 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { ArrowDownToLine, ArrowUpRight, Check, Copy } from "lucide-react";
 import { NoiseBackground } from "@/components/ui/noise-background";
 import { MagicCard } from "@/components/ui/magic-card";
 import type { MuzecReleaseData, PlatformKey } from "@/lib/releases";
 
+const Heatwave = dynamic(() => import("@/components/Heatwave"), {
+  ssr: false,
+});
+
+const HEATWAVE_COLORS = ["#4a3a9c", "#8eb2ea", "#6e8c3c", "#d6f2ef", "#f2d48c"];
 const STOCK_NOISE_RAINBOW = [
   "rgb(255, 100, 150)",
   "rgb(100, 150, 255)",
@@ -178,115 +184,131 @@ export function DownloadPageClient({
 
   return (
     <main className="w-full bg-black text-white">
-      {/* Header + Primary Rainbow Noise CTA Row */}
-      <section className="mx-auto max-w-7xl px-5 pt-14 pb-10 md:px-8 md:pt-20 md:pb-12">
-        <div className="inline-flex items-center gap-2 rounded-full bg-white/[0.08] px-4 py-1.5 text-xs font-medium text-white/80 tracking-[-0.01em]">
-          <span className="tabular-nums font-semibold text-white">
-            v{release.version}
-          </span>
-          <span className="text-white/40">·</span>
-          <span>Windows · macOS · Linux · Android</span>
+      {/* Upper Section with same Heatwave WebGL2 background as homepage */}
+      <section className="relative isolate w-full overflow-hidden bg-black pt-14 pb-10 md:pt-20 md:pb-12">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 z-0 h-[620px] w-full overflow-hidden md:h-[680px]"
+        >
+          <Heatwave
+            colors={HEATWAVE_COLORS}
+            source="bottom"
+            spacing={1}
+            spread={1}
+            heat={1}
+            speed={1}
+            mouseInteraction={true}
+            clickWave={true}
+            dpr={1.5}
+            className="h-full w-full"
+          />
+          <div className="absolute inset-0 bg-gradient-to-b from-black/65 via-black/25 to-black" />
         </div>
 
-        <h1 className="mt-6 max-w-4xl text-[clamp(2.75rem,6vw,5rem)] font-semibold leading-[1.0] tracking-[-0.045em] text-white">
-          Download muzec
-        </h1>
-        <p className="mt-4 max-w-2xl text-base leading-[1.55] text-[#A1A1A1] tracking-[-0.015em] md:text-lg">
-          Free native builds for desktop and mobile — automatic updates
-          included, no account or subscription required.
-        </p>
+        <div className="relative z-10 mx-auto max-w-7xl px-5 md:px-8">
+          <div className="inline-flex items-center gap-2 rounded-full bg-white/[0.08] px-4 py-1.5 text-xs font-medium text-white/80 tracking-[-0.01em] backdrop-blur-md">
+            <span className="tabular-nums font-semibold text-white">
+              v{release.version}
+            </span>
+            <span className="text-white/40">·</span>
+            <span>Windows · macOS · Linux · Android</span>
+          </div>
 
-        {/* Primary Rainbow NoiseBackground CTAs (2 total, <= 30% button budget) */}
-        <div className="mt-8 flex flex-wrap items-center gap-3.5">
-          <NoiseBackground
-            containerClassName="w-fit p-2 rounded-full"
-            gradientColors={STOCK_NOISE_RAINBOW}
-          >
-            <a
-              href={primaryPlatform.url}
-              className="inline-flex h-12 items-center gap-2.5 rounded-full bg-black px-7 text-sm font-semibold text-white tracking-[-0.015em] transition-colors duration-150 hover:bg-[#0D0D0D] active:scale-[0.99]"
+          <h1 className="mt-6 max-w-4xl text-[clamp(2.75rem,6vw,5rem)] font-semibold leading-[1.0] tracking-[-0.045em] text-white">
+            Download muzec
+          </h1>
+          <p className="mt-4 max-w-2xl text-base leading-[1.55] text-[#A1A1A1] tracking-[-0.015em] md:text-lg">
+            Free native builds for desktop and mobile — automatic updates
+            included, no account or subscription required.
+          </p>
+
+          {/* Primary CTA Row: Rainbow NoiseBackground + Try-live-player glass style Release Notes */}
+          <div className="mt-8 flex flex-wrap items-center gap-3.5">
+            <NoiseBackground
+              containerClassName="w-fit p-2 rounded-full"
+              gradientColors={STOCK_NOISE_RAINBOW}
             >
-              <ArrowDownToLine className="h-4 w-4 text-white" />
-              <span>Download for {primaryPlatform.name}</span>
-            </a>
-          </NoiseBackground>
+              <a
+                href={primaryPlatform.url}
+                className="inline-flex h-12 items-center gap-2.5 rounded-full bg-black px-7 text-sm font-semibold text-white tracking-[-0.015em] transition-colors duration-150 hover:bg-[#0D0D0D] active:scale-[0.99]"
+              >
+                <ArrowDownToLine className="h-4 w-4 text-white" />
+                <span>Download for {primaryPlatform.name}</span>
+              </a>
+            </NoiseBackground>
 
-          <NoiseBackground
-            containerClassName="w-fit p-2 rounded-full"
-            gradientColors={STOCK_NOISE_RAINBOW}
-          >
             <a
               href={release.releaseUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex h-12 items-center gap-2 rounded-full bg-black px-6 text-sm font-semibold text-white tracking-[-0.015em] transition-colors duration-150 hover:bg-[#0D0D0D] active:scale-[0.99]"
+              className="inline-flex h-[60px] items-center gap-2 rounded-full bg-white/[0.08] px-7 text-sm font-medium text-white tracking-[-0.015em] backdrop-blur-md transition-colors duration-150 hover:bg-white/[0.14]"
             >
               <span>Release Notes v{release.version}</span>
-              <ArrowUpRight className="h-4 w-4 text-white/80" />
+              <ArrowUpRight className="h-4 w-4 text-white/75" />
             </a>
-          </NoiseBackground>
-        </div>
+          </div>
 
-        {/* 4 FULL Platform Downloader Cards powered by Stock MagicCard */}
-        <div className="mt-12 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {PLATFORM_ORDER.map((key) => {
-            const p = release.platforms[key];
-            return (
-              <MagicCard
-                key={p.key}
-                className="rounded-3xl"
-                gradientColor="#262626"
-              >
-                <div className="flex h-full flex-col justify-between p-7">
-                  <div>
-                    <div className="flex items-center justify-between">
-                      <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#141414] text-white">
-                        <PlatformGlyph platform={p.key} />
+          {/* 4 FULL Platform Downloader Cards powered by Stock MagicCard */}
+          <div className="mt-12 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {PLATFORM_ORDER.map((key) => {
+              const p = release.platforms[key];
+              return (
+                <MagicCard
+                  key={p.key}
+                  className="rounded-3xl"
+                  gradientColor="#262626"
+                >
+                  <div className="flex h-full flex-col justify-between p-7">
+                    <div>
+                      <div className="flex items-center justify-between">
+                        <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#141414] text-white">
+                          <PlatformGlyph platform={p.key} />
+                        </div>
+                        <span className="rounded-full bg-[#141414] px-3 py-1 text-xs font-medium text-[#A1A1A1] tabular-nums tracking-[-0.01em]">
+                          {p.sizeLabel}
+                        </span>
                       </div>
-                      <span className="rounded-full bg-[#141414] px-3 py-1 text-xs font-medium text-[#A1A1A1] tabular-nums tracking-[-0.01em]">
-                        {p.sizeLabel}
-                      </span>
+
+                      <h2 className="mt-6 text-2xl font-semibold text-white tracking-[-0.03em]">
+                        {p.name}
+                      </h2>
+                      <p className="mt-1 text-sm font-medium text-[#B5B5B5] tracking-[-0.01em]">
+                        {p.arch}
+                      </p>
+                      <p className="mt-1.5 text-xs text-[#666666] tracking-[-0.01em]">
+                        {p.requirement}
+                      </p>
+
+                      {p.secondaryUrl && p.secondaryArch ? (
+                        <a
+                          href={p.secondaryUrl}
+                          className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-[#A1A1A1] tracking-[-0.01em] transition-colors duration-150 hover:text-white"
+                        >
+                          <span>Also for {p.secondaryArch}</span>
+                          {p.secondarySizeLabel ? (
+                            <span className="text-[#666666] tabular-nums">
+                              ({p.secondarySizeLabel})
+                            </span>
+                          ) : null}
+                          <ArrowUpRight className="h-3.5 w-3.5 text-[#666666]" />
+                        </a>
+                      ) : null}
                     </div>
 
-                    <h2 className="mt-6 text-2xl font-semibold text-white tracking-[-0.03em]">
-                      {p.name}
-                    </h2>
-                    <p className="mt-1 text-sm font-medium text-[#B5B5B5] tracking-[-0.01em]">
-                      {p.arch}
-                    </p>
-                    <p className="mt-1.5 text-xs text-[#666666] tracking-[-0.01em]">
-                      {p.requirement}
-                    </p>
-
-                    {p.secondaryUrl && p.secondaryArch ? (
+                    <div className="mt-7">
                       <a
-                        href={p.secondaryUrl}
-                        className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-[#A1A1A1] tracking-[-0.01em] transition-colors duration-150 hover:text-white"
+                        href={p.url}
+                        className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-white text-sm font-semibold text-black tracking-[-0.015em] transition-colors duration-150 hover:bg-[#E5E5E5]"
                       >
-                        <span>Also for {p.secondaryArch}</span>
-                        {p.secondarySizeLabel ? (
-                          <span className="text-[#666666] tabular-nums">
-                            ({p.secondarySizeLabel})
-                          </span>
-                        ) : null}
-                        <ArrowUpRight className="h-3.5 w-3.5 text-[#666666]" />
+                        <ArrowDownToLine className="h-4 w-4" />
+                        <span>Download {p.format}</span>
                       </a>
-                    ) : null}
+                    </div>
                   </div>
-
-                  <div className="mt-7">
-                    <a
-                      href={p.url}
-                      className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-white text-sm font-semibold text-black tracking-[-0.015em] transition-colors duration-150 hover:bg-[#E5E5E5]"
-                    >
-                      <ArrowDownToLine className="h-4 w-4" />
-                      <span>Download {p.format}</span>
-                    </a>
-                  </div>
-                </div>
-              </MagicCard>
-            );
-          })}
+                </MagicCard>
+              );
+            })}
+          </div>
         </div>
       </section>
 

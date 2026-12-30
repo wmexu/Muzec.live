@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { getLatestRelease } from "@/lib/releases";
 import { TogetherRoomClient } from "./together-client";
 
 const ROOM_CODE_RE = /^[A-Za-z0-9]{4,12}$/;
@@ -58,5 +59,15 @@ export default async function TogetherRoomPage({
     notFound();
   }
 
-  return <TogetherRoomClient code={code} />;
+  const release = await getLatestRelease();
+
+  // `code` is strictly validated against /^[A-Za-z0-9]{4,12}$/ — launch immediately once initial document paints
+  const immediateLaunchScript = `(function(){var launch=function(){try{if(window.__muzecTogetherLaunched==="${code}")return;window.__muzecTogetherLaunched="${code}";window.location.assign("muzec://together/${code}");}catch(e){}};if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",launch,{once:true});}else{launch();}})();`;
+
+  return (
+    <>
+      <script dangerouslySetInnerHTML={{ __html: immediateLaunchScript }} />
+      <TogetherRoomClient code={code} version={release.version} />
+    </>
+  );
 }

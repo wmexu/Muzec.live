@@ -1,38 +1,75 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { ArrowDownToLine, Check, Copy, ExternalLink } from "lucide-react";
+import { MagicCard } from "@/components/ui/magic-card";
+import { CardSpotlight } from "@/components/ui/card-spotlight";
+
+const Heatwave = dynamic(() => import("@/components/Heatwave"), {
+  ssr: false,
+});
+
+const HEATWAVE_COLORS = ["#4a3a9c", "#8eb2ea", "#6e8c3c", "#d6f2ef", "#f2d48c"];
+
+declare global {
+  interface Window {
+    __muzecTogetherLaunched?: string;
+  }
+}
 
 interface TogetherRoomClientProps {
   code: string;
+  version: string;
 }
 
-export function TogetherRoomClient({ code }: TogetherRoomClientProps) {
+export function TogetherRoomClient({ code, version }: TogetherRoomClientProps) {
   const [copied, setCopied] = useState(false);
+  const [notOpenedHint, setNotOpenedHint] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
+  const hintTimerRef = useRef<number | null>(null);
 
   const deepLink = `muzec://together/${code}`;
   const shareUrl = `https://muzec.live/together/${code}`;
 
-  // Automatically prompt the browser to open the installed Muzec app shortly after mount
+  // Immediate 0ms deep-link launch fallback for client-side navigations (inline script handles direct page loads at 0ms)
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      window.location.href = deepLink;
-    }, 150);
-
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [deepLink]);
+    if (window.__muzecTogetherLaunched === code) return;
+    window.__muzecTogetherLaunched = code;
+    window.location.href = deepLink;
+  }, [code, deepLink]);
 
   useEffect(() => {
     return () => {
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      if (hintTimerRef.current !== null) window.clearTimeout(hintTimerRef.current);
     };
   }, []);
+
+  const handleOpenClick = () => {
+    setNotOpenedHint(false);
+    if (hintTimerRef.current !== null) window.clearTimeout(hintTimerRef.current);
+
+    let appFocused = false;
+    const markFocused = () => {
+      appFocused = true;
+    };
+    const onVisibility = () => {
+      if (document.hidden) appFocused = true;
+    };
+
+    window.addEventListener("blur", markFocused, { once: true });
+    document.addEventListener("visibilitychange", onVisibility);
+
+    hintTimerRef.current = window.setTimeout(() => {
+      window.removeEventListener("blur", markFocused);
+      document.removeEventListener("visibilitychange", onVisibility);
+      if (!appFocused && document.visibilityState === "visible") {
+        setNotOpenedHint(true);
+      }
+    }, 1600);
+  };
 
   const handleCopyLink = async () => {
     try {
@@ -56,82 +93,117 @@ export function TogetherRoomClient({ code }: TogetherRoomClientProps) {
         setCopied(false);
       }, 2000);
     } catch {
-      // Clipboard blocked by browser policy; keep UI quiet
+      // Clipboard blocked by browser policy
     }
   };
 
   return (
-    <main className="flex min-h-screen w-full flex-col items-center justify-center bg-[#0e0e11] px-5 py-12 font-[family-name:var(--font-inter),Inter,sans-serif] text-white">
-      <div className="w-full max-w-[420px] rounded-3xl bg-[#131316] p-7 sm:p-9">
-        <div className="flex items-center justify-between">
-          <Link
-            href="/"
-            className="text-base font-semibold tracking-[-0.04em] text-white transition-opacity duration-150 hover:opacity-80"
-          >
-            muzec
-          </Link>
-          <span className="rounded-full bg-[#1c1c21] px-3 py-1 text-xs font-medium text-[#9a9aa3] tracking-[-0.01em]">
-            Real-time sync
-          </span>
-        </div>
+    <main className="relative isolate flex min-h-screen w-full flex-col items-center justify-center overflow-hidden bg-black px-5 py-12 font-[family-name:var(--font-inter),Inter,sans-serif] text-white">
+      {/* Same Heatwave WebGL2 background as homepage fading into pure OLED #000000 */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-0 h-full w-full overflow-hidden"
+      >
+        <Heatwave
+          colors={HEATWAVE_COLORS}
+          source="bottom"
+          spacing={1}
+          spread={1}
+          heat={1}
+          speed={1}
+          mouseInteraction={true}
+          clickWave={true}
+          dpr={1.5}
+          className="h-full w-full"
+        />
+        <div className="absolute inset-0 bg-gradient-to-b from-black/65 via-black/25 to-black" />
+      </div>
 
-        <h1 className="mt-7 text-3xl font-semibold leading-tight tracking-[-0.035em] text-white sm:text-[2rem]">
-          Together!
-        </h1>
-        <p className="mt-2 text-sm leading-relaxed text-[#9a9aa3] tracking-[-0.01em]">
-          Opening Muzec to join this listening session automatically.
-        </p>
+      {/* Center card (~110% scale) using exact MagicCard + CardSpotlight stack as Architecture cards */}
+      <div className="relative z-10 w-full max-w-[468px]">
+        <MagicCard className="w-full rounded-3xl" gradientColor="#262626">
+          <CardSpotlight className="h-full bg-transparent p-8 sm:p-10">
+            <div>
+              <div className="flex items-center justify-between">
+                <Link
+                  href="/"
+                  className="text-[1.15rem] font-semibold tracking-[-0.04em] text-white transition-opacity duration-150 hover:opacity-80"
+                >
+                  muzec
+                </Link>
+                <span className="rounded-full bg-[#161616] px-3.5 py-1.5 text-[13px] font-medium text-[#A1A1A1] tabular-nums tracking-[-0.01em]">
+                  v{version}
+                </span>
+              </div>
 
-        {/* Room Code Block */}
-        <div className="mt-6 flex items-center justify-between rounded-2xl bg-[#1a1a1f] px-5 py-4">
-          <span className="text-xs font-medium text-[#7c7c85] tracking-[-0.01em]">
-            Room
-          </span>
-          <span className="text-xl font-semibold text-white tabular-nums tracking-normal">
-            {code}
-          </span>
-        </div>
+              <h1 className="mt-8 text-[2.15rem] font-semibold leading-tight tracking-[-0.035em] text-white sm:text-[2.35rem]">
+                Together!
+              </h1>
+              <p className="mt-2.5 text-[15.5px] leading-relaxed text-[#A1A1A1] tracking-[-0.01em]">
+                Opening Muzec to join this listening session automatically.
+              </p>
 
-        {/* Actions */}
-        <div className="mt-6 flex flex-col gap-2.5">
-          <a
-            href={deepLink}
-            className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-white px-6 text-sm font-semibold text-[#0e0e11] tracking-[-0.015em] transition-colors duration-150 hover:bg-[#e5e5e5] active:scale-[0.99]"
-          >
-            <ExternalLink className="h-4 w-4" />
-            <span>Open in Muzec</span>
-          </a>
+              {/* Room Code Block */}
+              <div className="mt-7 flex items-center justify-between rounded-2xl bg-[#141414] px-6 py-4.5">
+                <span className="text-[13px] font-medium text-[#666666] tracking-[-0.01em]">
+                  Room
+                </span>
+                <span className="text-[1.45rem] font-semibold text-white tabular-nums tracking-normal">
+                  {code}
+                </span>
+              </div>
 
-          <button
-            type="button"
-            onClick={handleCopyLink}
-            className="inline-flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[#222227] px-6 text-sm font-medium text-white tracking-[-0.015em] transition-colors duration-150 hover:bg-[#2c2c33] active:scale-[0.99]"
-          >
-            {copied ? (
-              <>
-                <Check className="h-4 w-4 text-white" />
-                <span>Copied room link</span>
-              </>
-            ) : (
-              <>
-                <Copy className="h-4 w-4 text-[#a1a1aa]" />
-                <span>Copy room link</span>
-              </>
-            )}
-          </button>
-        </div>
+              {/* Actions */}
+              <div className="mt-7 flex flex-col gap-3">
+                <a
+                  href={deepLink}
+                  onClick={handleOpenClick}
+                  className="inline-flex h-[52px] w-full items-center justify-center gap-2.5 rounded-full bg-white px-7 text-[15.5px] font-semibold text-black tracking-[-0.015em] transition-colors duration-150 hover:bg-[#E5E5E5] active:scale-[0.99]"
+                >
+                  <ExternalLink className="h-[18px] w-[18px]" />
+                  <span>Open in Muzec</span>
+                </a>
 
-        {/* Download Fallback */}
-        <div className="mt-7 flex items-center justify-between gap-3 pt-1 text-xs text-[#7c7c85] tracking-[-0.01em]">
-          <span>Don&apos;t have Muzec installed?</span>
-          <Link
-            href="/#downloads"
-            className="inline-flex shrink-0 items-center gap-1.5 font-medium text-[#d4d4d8] transition-colors duration-150 hover:text-white"
-          >
-            <ArrowDownToLine className="h-3.5 w-3.5" />
-            <span>Download Muzec</span>
-          </Link>
-        </div>
+                <button
+                  type="button"
+                  onClick={handleCopyLink}
+                  className="inline-flex h-[52px] w-full cursor-pointer items-center justify-center gap-2.5 rounded-full bg-[#181818] px-7 text-[15.5px] font-medium text-white tracking-[-0.015em] transition-colors duration-150 hover:bg-[#242424] active:scale-[0.99]"
+                >
+                  {copied ? (
+                    <>
+                      <Check className="h-[18px] w-[18px] text-white" />
+                      <span>Copied room link</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-[18px] w-[18px] text-[#A1A1A1]" />
+                      <span>Copy room link</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {notOpenedHint ? (
+                <p className="mt-4 text-[13px] leading-relaxed text-[#A1A1A1] tracking-[-0.01em]">
+                  No prompt appeared? Install the latest Muzec release to register
+                  the <code className="text-white">muzec://</code> link handler.
+                </p>
+              ) : null}
+            </div>
+
+            {/* Download Fallback */}
+            <div className="mt-8 flex items-center justify-between gap-3 pt-1 text-[13.5px] text-[#666666] tracking-[-0.01em]">
+              <span>Don&apos;t have Muzec installed?</span>
+              <Link
+                href="/download"
+                className="inline-flex shrink-0 items-center gap-1.5 font-medium text-[#D4D4D4] transition-colors duration-150 hover:text-white"
+              >
+                <ArrowDownToLine className="h-4 w-4" />
+                <span>Download Muzec</span>
+              </Link>
+            </div>
+          </CardSpotlight>
+        </MagicCard>
       </div>
     </main>
   );
