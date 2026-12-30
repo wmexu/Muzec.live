@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
 import { ArrowDownToLine } from "lucide-react";
 
 function GitHubMark() {
@@ -26,12 +27,12 @@ export function TopNav({
     <header className="sticky top-0 z-40 w-full bg-black/60 backdrop-blur-2xl">
       <div className="mx-auto flex h-20 max-w-7xl items-center justify-between gap-4 px-5 md:px-8">
         {/* Text-only brand aligned flush with the "Music, played" line */}
-        <a
-          href="#"
+        <Link
+          href="/"
           className="inline-flex shrink-0 items-center text-[1.375rem] font-semibold tracking-[-0.04em] text-white transition-opacity duration-150 hover:opacity-85"
         >
           muzec
-        </a>
+        </Link>
 
         {/* Center frosted achromatic glass pill navigation + GitHub glass pill */}
         <div className="hidden items-center gap-2.5 md:flex">
@@ -39,24 +40,24 @@ export function TopNav({
             aria-label="Primary"
             className="flex h-12 items-center gap-1 rounded-full bg-white/[0.075] px-2 backdrop-blur-xl"
           >
-            <a
-              href="#downloads"
+            <Link
+              href="/#downloads"
               className="rounded-full px-4 py-2 text-[15px] font-medium text-white/75 tracking-[-0.015em] transition-colors duration-150 hover:bg-white/[0.07] hover:text-white"
             >
               Downloads
-            </a>
-            <a
-              href="#architecture"
+            </Link>
+            <Link
+              href="/#architecture"
               className="rounded-full px-4 py-2 text-[15px] font-medium text-white/75 tracking-[-0.015em] transition-colors duration-150 hover:bg-white/[0.07] hover:text-white"
             >
               Architecture
-            </a>
-            <a
-              href="#listen"
+            </Link>
+            <Link
+              href="/#listen"
               className="rounded-full px-4 py-2 text-[15px] font-medium text-white/75 tracking-[-0.015em] transition-colors duration-150 hover:bg-white/[0.07] hover:text-white"
             >
               Listen
-            </a>
+            </Link>
           </nav>
 
           <a
@@ -81,13 +82,13 @@ export function TopNav({
           >
             <GitHubMark />
           </a>
-          <a
-            href="#downloads"
+          <Link
+            href="/#downloads"
             className="inline-flex h-11 items-center gap-2 rounded-full bg-white/[0.09] px-5 text-[14.5px] font-semibold text-white tracking-[-0.015em] backdrop-blur-xl transition-colors duration-150 hover:bg-white/[0.16] md:h-12 md:px-6 md:text-[15px]"
           >
             <ArrowDownToLine className="h-4 w-4 text-white/85" />
             <span className="tabular-nums">v{version}</span>
-          </a>
+          </Link>
         </div>
       </div>
     </header>

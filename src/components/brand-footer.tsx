@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
 import { TextHoverEffect } from "@/components/ui/text-hover-effect";
 
 export function BrandFooter({
@@ -30,24 +31,24 @@ export function BrandFooter({
         <p>Windows · macOS · Linux · Android</p>
 
         <div className="flex items-center gap-5">
-          <a
-            href="#downloads"
+          <Link
+            href="/download"
             className="transition-colors duration-150 hover:text-white"
           >
             Downloads
-          </a>
-          <a
-            href="#architecture"
+          </Link>
+          <Link
+            href="/#architecture"
             className="transition-colors duration-150 hover:text-white"
           >
             Architecture
-          </a>
-          <a
-            href="#listen"
+          </Link>
+          <Link
+            href="/#listen"
             className="transition-colors duration-150 hover:text-white"
           >
             Listen
-          </a>
+          </Link>
           <a
             href={releaseUrl}
             target="_blank"
